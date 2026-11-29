@@ -10,7 +10,7 @@ Um relato é mais fácil de comparar quando identifica a versão do jogo e o pon
 
 ## Se o problema ocorre durante a criação
 
-No criador **Windows**, abra **Mostrar diagnóstico e detalhes das etapas**. No criador **Android**, abra **Mostrar detalhes técnicos** na tela de andamento. Copie a mensagem de erro e a etapa em que parou. Se o próprio criador Android falhar ao abrir, use **Copiar erro**, quando disponível. Uma captura com o erro legível também serve quando o jogo ainda não chegou a ser criado.
+Abra os detalhes das etapas na tela de criação e use **Exportar diagnóstico**. Inclua a primeira mensagem de erro, a etapa que parou, o código da compilação e o Title ID com a versão que o criador reconheceu. Edições regionais podem ter o mesmo nome e perfis distintos. Se o próprio criador Android falhar ao abrir, use **Copiar erro** quando disponível. Uma captura legível também serve.
 
 ## O que enviar
 

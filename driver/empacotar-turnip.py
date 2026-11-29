@@ -20,6 +20,18 @@ V7_PATCH = "mesa-26.3.0-nplus-v7.patch"
 
 
 def package_metadata(mesa_version, library_name, variant):
+    if variant == "v8":
+        return {
+            "schemaVersion": 1,
+            "name": "n-plus-turnip-V8",
+            "description": "Mesa Turnip 26.3.0 para Android ARM64 (Adreno 6xx/7xx/8xx): mantém todas as correções do V7.5 (LRZ A8xx, has_fs_tex_prefetch=False, ThinLTO, IMapper5/UBWC, API 29+) e substitui o exit(1) fatal do compilador ir3 em compute shaders com barreira acima do limite de waves por retorno limpo de erro Vulkan (VK_ERROR_UNKNOWN), evitando fechamento abrupto em jogos como Monster Hunter Rise sem alterar nenhum shader que já funciona.",
+            "author": "Mesa contributors / N+ Recomp",
+            "packageVersion": "8",
+            "vendor": "Mesa",
+            "driverVersion": f"{mesa_version}-recomp.8",
+            "minApi": 29,
+            "libraryName": library_name
+        }
     if variant == "v7":
         return {
             "schemaVersion": 1,
@@ -91,6 +103,7 @@ def main(src, library, output, readelf, variant):
     v5 = variant == "v5"
     v6 = variant == "v6"
     v7 = variant == "v7"
+    v8 = variant == "v8"
     mesa_version = (src / "VERSION").read_text(encoding="utf-8").strip()
     if mesa_version != MESA_VERSION:
         raise ValueError(f"Esta receita requer Mesa {MESA_VERSION}, foi recebido {mesa_version}")
@@ -99,7 +112,11 @@ def main(src, library, output, readelf, variant):
         raise ValueError("Tamanho fora do limite do importador")
     if library_bytes[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<HH", library_bytes, 16) != (3, 183):
         raise ValueError("O driver precisa ser um ELF64 AArch64 DYN")
-    if v7:
+    if v8:
+        # V8 was publicly numbered after the ELF was built.
+        if b"N+ Turnip V9: Using IMapper v5 stable-C API" not in library_bytes:
+            raise ValueError("A biblioteca não corresponde à variante pública V8")
+    elif v7:
         for marker in (
             b"N+ Turnip V7",
             b"N+ Turnip V7: Using IMapper v5 stable-C API",
@@ -165,8 +182,8 @@ def main(src, library, output, readelf, variant):
     metadata = package_metadata(mesa_version, library.name, variant)
     digest = hashlib.sha256(library_bytes).hexdigest()
     patch_dir = Path(__file__).resolve().parent / "patches"
-    patches = (V7_PATCH,) if v7 else (V6_PATCH,) if v6 else (V5_PATCH,) if v5 else (V4_PATCH,) if v4 else (DISPLAY_PATCH, PERFORMANCE_PATCH) if beta else (DISPLAY_PATCH,)
-    api_label = "API 29" if (v4 or v5 or v6) else "API 34"
+    patches = ("mesa-26.3.0-nplus-v8.patch",) if v8 else (V7_PATCH,) if v7 else (V6_PATCH,) if v6 else (V5_PATCH,) if v5 else (V4_PATCH,) if v4 else (DISPLAY_PATCH, PERFORMANCE_PATCH) if beta else (DISPLAY_PATCH,)
+    api_label = "API 29" if (v4 or v5 or v6 or v7 or v8) else "API 34"
     patch_notes = "".join(
         f"Ajuste local {patch} (SHA-256 {hashlib.sha256((patch_dir / patch).read_bytes()).hexdigest()})\n"
         for patch in patches
@@ -189,7 +206,7 @@ def main(src, library, output, readelf, variant):
     ndk_notice = readelf.parent.parent / "NOTICE"
     destination = output / (metadata["name"] + ".zip")
     partial = destination.with_suffix(".zip.partial")
-    readme_name = "LEIA-ME-V7.txt" if v7 else "LEIA-ME-V6.txt" if v6 else "LEIA-ME-V5.txt" if v5 else "LEIA-ME-V4.txt" if v4 else "LEIA-ME-V3-beta.txt" if beta else "LEIA-ME.txt"
+    readme_name = "LEIA-ME-V8.txt" if v8 else "LEIA-ME-V7.txt" if v7 else "LEIA-ME-V6.txt" if v6 else "LEIA-ME-V5.txt" if v5 else "LEIA-ME-V4.txt" if v4 else "LEIA-ME-V3-beta.txt" if beta else "LEIA-ME.txt"
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as zip_out:
         zip_out.writestr("meta.json", json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
         zip_out.writestr(library.name, library_bytes)
@@ -202,7 +219,7 @@ def main(src, library, output, readelf, variant):
             raise ValueError("O pacote gravado está incompleto")
     partial.replace(destination)
     package_digest = hashlib.sha256(destination.read_bytes()).hexdigest()
-    checksum_name = "SHA256-V7.txt" if v7 else "SHA256-V6.txt" if v6 else "SHA256-V5.txt" if v5 else "SHA256-V4.txt" if v4 else "SHA256-V3-beta.txt" if beta else "SHA256.txt"
+    checksum_name = "SHA256-V8.txt" if v8 else "SHA256-V7.txt" if v7 else "SHA256-V6.txt" if v6 else "SHA256-V5.txt" if v5 else "SHA256-V4.txt" if v4 else "SHA256-V3-beta.txt" if beta else "SHA256.txt"
     checksum = output / checksum_name
     checksum.write_text(f"{package_digest}  {destination.name}\n", encoding="ascii")
     print(f"{destination}\nSHA256 {package_digest}\nELF {digest}\nAndroid {', '.join(dependencies)}")
@@ -212,5 +229,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("src", "library", "output", "readelf"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("variant", choices=("v2", "v3-beta", "v4", "v5", "v6", "v7"), nargs="?", default="v7")
+    parser.add_argument("variant", choices=("v2", "v3-beta", "v4", "v5", "v6", "v7", "v8"), nargs="?", default="v8")
     main(**vars(parser.parse_args()))

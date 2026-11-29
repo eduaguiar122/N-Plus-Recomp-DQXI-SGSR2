@@ -9,13 +9,13 @@ android_api=34
 jobs=${NPLUS_TURNIP_JOBS:-6}
 lto=${NPLUS_TURNIP_LTO:-1}
 mode=${1-package}
-variant=${2-v6}
+variant=${2-v8}
 if [[ $# -gt 2 || ! "$mode" =~ ^(fetch|compile|package)$ ||
-      ! "$variant" =~ ^(v2|v3-beta|v4|v5|v6|v7)$ || ! "$jobs" =~ ^[1-9][0-9]*$ || ! "$lto" =~ ^[01]$ ]]; then
-    printf 'Usage: %s [fetch|compile|package] [v2|v3-beta|v4|v5|v6|v7] (positive NPLUS_TURNIP_JOBS, NPLUS_TURNIP_LTO=0|1)\n' "$0" >&2
+      ! "$variant" =~ ^(v2|v3-beta|v4|v5|v6|v7|v8)$ || ! "$jobs" =~ ^[1-9][0-9]*$ || ! "$lto" =~ ^[01]$ ]]; then
+    printf 'Usage: %s [fetch|compile|package] [v2|v3-beta|v4|v5|v6|v7|v8] (positive NPLUS_TURNIP_JOBS, NPLUS_TURNIP_LTO=0|1)\n' "$0" >&2
     exit 2
 fi
-if [[ "$variant" == v4 || "$variant" == v5 || "$variant" == v6 || "$variant" == v7 ]]; then android_api=29; fi
+if [[ "$variant" == v4 || "$variant" == v5 || "$variant" == v6 || "$variant" == v7 || "$variant" == v8 ]]; then android_api=29; fi
 recipe_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
 v2_dir=$(realpath -m -- "${NPLUS_TURNIP_WORKDIR:-$HOME/.cache/nplus-recomp/turnip-$mesa_version}")
 work_dir="$v2_dir"
@@ -23,6 +23,7 @@ if [[ "$variant" == v3-beta ]]; then work_dir="${v2_dir}-v3-beta"; fi
 if [[ "$variant" == v4 ]]; then work_dir="${v2_dir}-v4"; fi
 if [[ "$variant" == v5 ]]; then work_dir="${v2_dir}-v5"; fi
 if [[ "$variant" == v6 ]]; then work_dir="${v2_dir}-v6"; fi
+if [[ "$variant" == v8 ]]; then work_dir="${v2_dir}-v8"; fi
 if [[ "$variant" == v7 ]]; then work_dir="${v2_dir}-v7"; fi
 mkdir -p -- "$work_dir"
 cd -- "$work_dir"
@@ -97,6 +98,8 @@ elif [[ "$variant" == v5 ]]; then
     patch_files=("$recipe_dir/patches/mesa-$mesa_version-nplus-v5.patch")
 elif [[ "$variant" == v6 ]]; then
     patch_files=("$recipe_dir/patches/mesa-$mesa_version-nplus-v6.patch")
+elif [[ "$variant" == v8 ]]; then
+    patch_files=("$recipe_dir/patches/mesa-$mesa_version-nplus-v8.patch")
 elif [[ "$variant" == v7 ]]; then
     patch_files=("$recipe_dir/patches/mesa-$mesa_version-nplus-v7.patch")
 fi

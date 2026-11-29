@@ -2,13 +2,15 @@
 
 **shirai91 (Tung Pham)** criou o **nx2android**, a base Android sobre a qual o **N+ Recomp** (mantido por **sinxzinho97**) evolui seus recursos próprios de vídeo, fluidez, mods e fluxo de preparação. O N+ Recomp incorporou a revisão `f3da64f` do nx2android como ponto de partida da base atual, somada às melhorias seletivas até `f32b3d5`. [nx2android](https://github.com/shirai91/nx2android) · [Revisão integrada](https://github.com/shirai91/nx2android/tree/f3da64f7816209491e66e902af52b00fd39ca4c8) · [Licença MIT aplicável](licencas/nxnative-MIT.txt)
 
-**sinxzinho97** mantém o N+ Recomp. Esta edição integra os criadores para Android e Windows, o menu dos jogos, a gestão de mods, controles, saves e drivers e as atualizações de motor. Os testes em aparelhos reais e os diagnósticos enviados pelos jogadores orientam as correções. [Perfil do mantenedor](https://github.com/sinxzinho97)
+Sou **sinxzinho97**, desenvolvedor brasileiro independente. Mantenho os criadores para Android e Windows, o menu dos jogos e a integração de mods, controles, saves e drivers. Meu acesso a aparelhos de teste é limitado. Os relatos de quem joga em outros modelos ajudam a descobrir quais correções funcionam em cada GPU. [Perfil do mantenedor](https://github.com/sinxzinho97)
+
+O **Peanuts Native**, de **igawa6** e colaboradores, é outra inspiração do projeto. Seus perfis por versão, testes em aparelhos e investigações de renderização ajudaram no trabalho com NieR e Hogwarts Legacy. Obrigado também a **seedds** e aos colaboradores do **nxnative**, pelo motor de origem. [Peanuts Native](https://github.com/igawa6/peanuts-native) · [nxnative](https://github.com/seedds/nxnative)
 
 ## Renderização e driver opcional
 
 O tradutor de shaders usa trabalho dos colaboradores do **Ryujinx**. O motor também incorpora trabalho dos projetos **libadrenotools**, **Vulkan-Headers**, **bcdec**, **Zstandard** e **Fusion Pixel Font**, entre outros. Os avisos por componente e os créditos às adaptações de **MacNativeGames** e **deko3d** acompanham a árvore `nxnative/dm/third_party` no pacote Windows. O filtro **FidelityFX Super Resolution 1** usa código da **AMD**. [AMD FidelityFX FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR) · [Licença do FSR](licencas/AMD-FSR1-MIT.txt)
 
-O **N+ Turnip V7** é uma variante do driver Vulkan **Turnip**, do projeto **Mesa/Freedreno**. O guia do driver identifica as contribuições comunitárias, a receita de compilação e os aparelhos para os quais se destina. [Créditos, fontes e uso do driver](docs/DRIVER.md)
+O **N+ Turnip V8** é uma variante do driver Vulkan **Turnip**, do projeto **Mesa/Freedreno**. O guia identifica o patch correspondente ao download, as contribuições comunitárias e os aparelhos compatíveis. [Créditos, fontes e uso do driver](docs/DRIVER.md)
 
 ## Fontes e licenças do pacote Windows
 

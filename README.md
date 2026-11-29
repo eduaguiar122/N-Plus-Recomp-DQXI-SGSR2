@@ -1,28 +1,54 @@
-# N+ Recomp — Versão 3.7.0
+# N+ Recomp 3.7.5
 
-O **N+ Recomp** prepara um aplicativo Android dedicado a cada jogo suportado a partir dos arquivos originais do jogador. Os criadores **Windows x64** e **Android 13+ (ARM64)** compartilham o mesmo catálogo, as mesmas referências de compatibilidade e o mesmo menu dentro do jogo.
+O N+ Recomp cria um aplicativo Android por jogo a partir dos arquivos do seu próprio console. Prepare o jogo no **Windows x64** ou diretamente em um aparelho **Android 13+ ARM64**. Os dois criadores públicos compartilham o catálogo e as referências de preparação.
 
-## Downloads (`v3.7.0`)
+**[Baixar para Android](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/N-Plus-Recomp-3.7.5-android-arm64.apk)** · **[Baixar para Windows](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/N-Plus-Recomp-3.7.5-windows-x64.zip)** · [Conferir SHA-256](SHA256SUMS.txt)
 
-| Plataforma / Item | Arquivo | Tamanho | Como usar |
-| --- | --- | --- | --- |
-| Android 13 ou superior (ARM64) | `N-Plus-Recomp-3.7.0-android-arm64.apk` | 110,43 MB | Instale o APK do criador (mantém a assinatura anterior para atualização direta). |
-| Windows x64 | `N-Plus-Recomp-3.7.0-windows-x64.zip` | 608,53 MB | Extraia a pasta inteira e abra `N+ Recomp.exe`. |
-| Driver de vídeo Adreno | `n-plus-turnip-V8.zip` | 2,66 MB | Opcional para GPUs Qualcomm Adreno compatíveis. Importe fechado (`.zip` ou `.rar`) pelo menu de vídeo do jogo ou durante a criação. |
+[Catálogo completo por região e versão](docs/CATALOGO.md) · [Como criar e atualizar](docs/USO.md) · [Como relatar um problema](docs/DIAGNOSTICOS.md) · [Créditos e licenças](CREDITOS.md)
 
-Verifique a integridade dos downloads em [`SHA256SUMS.txt`](SHA256SUMS.txt):
-- `N-Plus-Recomp-3.7.0-android-arm64.apk`: `076d70531625aea3945471e93a175bdb3683a2024558278a6354fce0e5d1c6aa`
-- `N-Plus-Recomp-3.7.0-windows-x64.zip`: `7d330c3b780a0c844e2fef2215913bd739e33214234d395a262cfd84b8c80136`
-- `n-plus-turnip-V8.zip`: `86e93ceeda63d5ab117012310c54b3e2839e229ad2185b3f1e5255bb5849c56d`
+**English:** Both creators and the in-game menu support English and Portuguese. Select **English** manually or use the automatic setting. On Windows, extract the entire ZIP before opening **N+ Recomp.exe**. On Android, install the creator APK over the previous public version. Use your own game files and console keys.
 
-## Principais novidades da 3.7.0
+## Jogos desde a última versão pública (3.7.0)
 
-- **Estabilidade Exynos + Snapdragon e driver Turnip V8**: melhorias de gerenciamento de VRAM nos hosts para Exynos/Xclipse 940, correções específicas em *Dragon Ball: Sparking! ZERO* (`2.0.73`) e driver `n-plus-turnip-V8.zip` atualizado.
-- **Interface redesenhada e criação simplificada**: menos etapas na aba **Criar**, opções avançadas recolhidas, bloqueio de títulos fora do catálogo, confirmação para updates experimentais e remoção das abas `Assinaturas` e `Saves`.
-- **Chaves de assinatura automáticas**: salvas e lidas automaticamente na pasta `keys` (`<destino>/keys/` no PC e `Android/media/org.nx2a.builder.mods/keys/` no celular) para manter atualizações compatíveis entre PC e Android.
-- **Menu dentro do jogo renovado + `.zip`/`.rar` + vários mods**: seleção de múltiplos mods simultâneos em `.zip` ou `.rar`, importação de drivers em `.zip` ou `.rar` e ativação imediata logo após importar.
+Os quatro perfis abaixo passaram a **jogáveis** em testes com ports preparados no Windows e jogados no Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830).
 
-## Jogos funcionais (71 títulos verificados)
+- **Digimon Story Time Stranger 1.2.1** recebeu ajustes na memória e na fila de animação. Esta é a versão confirmada em gameplay.
+- **Toy Story 3 Complete Edition 1.0.3** rodou sem falha visual percebida durante a partida. A preparação reutiliza a referência de 3.070 shaders dessa versão.
+- **Xenoblade Chronicles 3 2.2.0** passou da primeira batalha sem a queda infinita dos personagens. Foram relatados cerca de 30 minutos de gameplay sem falha visível na última sessão. Houve piscadas em algumas cenas de testes anteriores com FSR 1 ativo.
+- **NieR:Automata The End of YoRHa Edition, edição asiática 1.0.2**, teve os blocos perto de 9S corrigidos. Em City Ruins, com Turnip V9 e escala de cena de 75%, duas medições ficaram entre 29,7 e 30 FPS de média. A iluminação da fábrica no prólogo ainda precisa de reteste. A edição global tem outro Title ID e segue em desenvolvimento.
+
+**Hogwarts Legacy 1.0.5** passa a **experimental**. O port preparado no PC chegou à primeira caverna no Galaxy S25 Ultra com Turnip V9, sem DLC. Os dois criadores incorporam o ajuste de abertura, as referências de materiais e a leitura do índice externo de shaders dessa versão. No emulador Android 15 com tradução ARM64, o decodificador do APK público processou as 81.072 entradas reais sem falha e produziu os mesmos 705.705.974 bytes da referência do PC. As quatro bibliotecas reconstruídas também coincidiram com as do port jogado. A etapa final agora lê um registro de cada vez para reduzir o consumo de memória. Ainda aparecem faixas de iluminação no cabelo e no casaco e blocos junto ao arco. A preparação integral desse título em um celular físico permanece pendente.
+
+**Tales of Berseria Remastered 1.0.5** tem duas edições regionais. A edição asiática (`01003FD01F22E000`) continua jogável. Reproduzi na 3.7.0 o bloqueio da edição do [relato #2](https://github.com/sinxzinho97/N-Plus-Recomp/issues/2) (`0100E0D01F224000`). Na 3.7.5 ela entra como experimental. O executável público do Windows gerou o port do zero em 4 min 32 s com a base e o update 1.0.5, sem DLC. Conferi a assinatura do APK, os 90 arquivos de dados e 11.531 variantes de shaders. O criador Android inclui o perfil regional e as tabelas dessa versão. Ainda falta confirmar a criação integral e a gameplay dessa edição no celular.
+
+## Idioma, criação e atualização
+
+- Os dois criadores e o menu dos jogos oferecem **português e inglês**. O modo automático usa português para idioma português ou região Brasil e inglês nas demais configurações. A escolha manual fica salva. O idioma do próprio jogo depende dos arquivos dele.
+- A criação mostra a versão efetiva e os DLCs reconhecidos, inclusive quando vêm junto da base. A preparação gráfica mostra o andamento e, quando disponíveis, quantos shaders já foram processados e o total. O diagnóstico pode ser exportado com o identificador da compilação.
+- A troca de opções no menu do jogo preserva a posição e evita a piscada do painel antigo. A recuperação e o diagnóstico ajudam a investigar ports que fecham antes de começar a partida.
+- O motor recebeu correções na tradução de shaders, nas transferências de textura e no desenho de geometria. As referências de cada jogo identificam as combinações de versão, GPU e driver testadas.
+- Para receber motor e menu em um port já instalado, use **Atualizar** com a chave de assinatura original. Para receber mudanças nos shaders, use **Criar** com a mesma base, update e DLCs, depois instale o APK e os dados correspondentes. O atualizador preserva os dados gráficos existentes. Ports antigos identificados de Dragon Quest XI S 1.0.3 também podem receber o novo menu mantendo o motor compatível.
+- No Windows, extraia o ZIP inteiro antes de abrir **N+ Recomp.exe**. No Android, instale o APK público sobre a versão pública anterior. O driver **N+ Turnip V8** é um download opcional para Adreno compatível. As medições que citam V9 indicam o driver usado naquela partida.
+
+## Conferências da 3.7.5
+
+O ZIP final do Windows, extraído em uma pasta vazia, abriu o catálogo em português e inglês e preparou Untitled Goose Game 1.0.0 do zero em 1 min 35 s. O APK público atualizou a 3.7.2 no emulador Android 15 mantendo a instalação e o idioma escolhido. Conferi na tela os dois perfis experimentais em português e inglês. O emulador também exibiu um aviso temporário de falta de resposta na abertura a frio, observado já na 3.7.2, e a interface voltou a responder. Os dois pacotes trazem os mesmos 119 perfis, com 75 jogáveis, 2 experimentais e 42 em desenvolvimento.
+
+## Sobre o projeto
+
+Sou um desenvolvedor brasileiro e mantenho o N+ Recomp de forma independente. Gostaria de testar em mais aparelhos, mas meu acesso a diferentes GPUs é limitado. Se você puder testar, um relato com o modelo do aparelho, a versão do jogo, o driver e a cena que jogou me ajuda a ampliar a compatibilidade. [Enviar um relato](https://github.com/sinxzinho97/N-Plus-Recomp/issues/new/choose)
+
+Obrigado a **shirai91 e à equipe do nx2android**, pela base de integração Android, e a **igawa6 e à comunidade do Peanuts Native**, pelas referências, investigações e correções que ajudaram este projeto. Agradeço também a **seedds e aos colaboradores do nxnative**, pelo motor de origem. [nx2android](https://github.com/shirai91/nx2android) · [Peanuts Native](https://github.com/igawa6/peanuts-native) · [nxnative](https://github.com/seedds/nxnative)
+
+## Downloads
+
+| Arquivo | Tamanho | SHA-256 |
+| --- | --- | --- |
+| [N-Plus-Recomp-3.7.5-android-arm64.apk](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/N-Plus-Recomp-3.7.5-android-arm64.apk) | 115,43 MiB | `99fba04ee609a7f3972462e5264d119e1d6b7ebd8ed61b79b8cc79de87f063a3` |
+| [N-Plus-Recomp-3.7.5-windows-x64.zip](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/N-Plus-Recomp-3.7.5-windows-x64.zip) | 605,13 MiB | `0b060b9eefae9ad242589365fa6138ea129f98ca9a31b481eb4fe1248812b13d` |
+| [n-plus-turnip-V8.zip](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/n-plus-turnip-V8.zip) | 2,66 MiB | `86e93ceeda63d5ab117012310c54b3e2839e229ad2185b3f1e5255bb5849c56d` |
+
+## Catálogo · 75 jogáveis entre 119 perfis
 
 | Jogo | Versões de referência | Onde foi testado |
 | --- | --- | --- |
@@ -36,6 +62,7 @@ Verifique a integridade dos downloads em [`SHA256SUMS.txt`](SHA256SUMS.txt):
 | Castlevania: Belmont's Curse | 1.1.0 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Celeste | 1.4.1.1 | v589824 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | DARK SOULS: REMASTERED | 1.0.3 | v196608 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| Digimon Story Time Stranger | 1.2.1, 1.2.2 | v196608 (1.2.1) Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, Turnip) |
 | Disco Elysium - The Final Cut | 1.0.7 | v0 (1.0.7) Sony XQ-DQ72 (Adreno 740) and OnePlus 15 (Snapdragon 8 Elite Gen 5), 2026-11-10 |
 | Divinity: Original Sin 2 - Definitive Edition | 1.0.12 | v786432 Legion Y700 Gen 4 (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Donkey Kong Country Returns HD | 1.1.0 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
@@ -60,6 +87,7 @@ Verifique a integridade dos downloads em [`SHA256SUMS.txt`](SHA256SUMS.txt):
 | Metroid Dread | 2.1.0 | v327680 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Monster Hunter Rise | 16.0.2 | 16.0.2 (início de gameplay; criado do zero no celular) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8) |
 | NEO: The World Ends with You | 1.03 | v196608 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| NieR:Automata The End of YoRHa Edition (Asia) | 1.0.2, 1.0.3 | v65536 (1.0.2, no DLC) Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Android 17, Turnip V9); City Ruins exterior at 29.7-30.0 fps; prologue lighting pending |
 | NOBUNAGA'S AMBITION: Shinsei | 1.0.1 | v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) |
 | OCTOPATH TRAVELER 0 | 1.0.5 | v327680 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
 | Paper Mario: The Origami King | 1.0.1 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
@@ -80,7 +108,7 @@ Verifique a integridade dos downloads em [`SHA256SUMS.txt`](SHA256SUMS.txt):
 | Super Mario Bros. Wonder | 1.0.0, 1.2.1 | v327680 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Super Mario Odyssey | 1.4.1 | v393216 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Super Robot Wars 30 | 1.2.3 | v655360 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) |
-| Tales of Berseria Remastered | 1.0.5 | v262144 (1.0.5) Sony XQ-DQ72 (Adreno 740) and OnePlus 15 (Snapdragon 8 Elite Gen 5) |
+| Tales of Berseria Remastered (Asia) | 1.0.5 | v262144 (1.0.5) Sony XQ-DQ72 (Adreno 740) and OnePlus 15 (Snapdragon 8 Elite Gen 5) |
 | Tales of Eternia Remastered | 2.0.0 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | The Legend of Zelda: Breath of the Wild | 1.9.0, 1.6.0 | 1.6.0 e 1.9.0 (com mods) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8) |
 | The Legend of Zelda: Echoes of Wisdom | 1.1.0 | v196608 Retroid Pocket 6 (Adreno 740, PurpleVK) |
@@ -88,24 +116,21 @@ Verifique a integridade dos downloads em [`SHA256SUMS.txt`](SHA256SUMS.txt):
 | The Legend of Zelda: Tears of the Kingdom | 1.4.3, 1.2.1 | 1.2.1 e 1.4.3 (com mods) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8) |
 | The World Ends with You -Final Remix- | 1.0.0 | v0 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Tomodachi Life: Living the Dream | 1.0.4 | v262144 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| Toy Story 3 Complete Edition | 1.0.3 | 1.0.3 (v196608) — gameplay fluido, sem falha visual observada no Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830), port criado no Windows Dev. Referência NX2Android: Samsung Galaxy S23 Ultra SM-S918B (Snapdragon 8 Gen 2, Adreno 740, Android 17). |
 | Ultra Kaiju Monster Rancher | 1.0.1 | v0 AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, Turnip driver), tutorials and battles |
 | UNDER NIGHT IN-BIRTH Exe:Late[cl-r] | 1.0.3 | v131072 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | UNDER NIGHT IN-BIRTH II Sys:Celes | 1.42 | v1179648 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Unpacking | 2.01 | v327680 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Untitled Goose Game | 1.1.2, 1.0.0 | v458752 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Viractal | 1.4.5 | v131072 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| Xenoblade Chronicles 3 | 2.2.0 | v655360 (2.2.0, no DLC) Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Android 17, Turnip V9); Everblight Plain and Colony 9, 30 min; earlier intermittent flashes in cutscenes/dialogue |
 | Xenoblade Chronicles X: Definitive Edition | 1.0.2 | 1.0.2 (início de gameplay; criado do zero no celular) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8) |
 | Xenoblade Chronicles: Definitive Edition | 2.0.0 | v262144 AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, Android 13); Turnip (vulkan.ad07xx.so) |
 | 歧路旅人0 OCTOPATH TRAVELER 0 | 1.0.5 | v327680 Xiaomi 23117RK66C (Android 16) |
 
-## Como preparar ou atualizar
+## Experimentais (2)
 
-1. Na aba **Criar**, selecione o jogo base, eventuais updates/DLCs, seu arquivo `prod.keys` (e firmware quando necessário) e a pasta de destino.
-2. Clique em **Criar** para gerar o APK do jogo usando a versão escolhida.
-3. Para atualizar um jogo já criado no aparelho para o motor e menu mais recentes mantendo dados e assinatura, use a aba **Atualizar**.
-4. Dentro do jogo, importe **mods** ou **drivers de vídeo** em arquivo fechado **`.zip` ou `.rar`**; ao concluir, confirme se deseja ativar na hora.
-
-## Créditos
-
-- Criação e manutenção do N+ Recomp: **sinxzinho97** ([github.com/sinxzinho97](https://github.com/sinxzinho97))
-- Base de compatibilidade e integração Android: **nx2android**, por **shirai91** ([github.com/shirai91/nx2android](https://github.com/shirai91/nx2android))
+| Jogo | Title ID | Versões de referência | Registro de teste |
+| --- | --- | --- | --- |
+| Hogwarts Legacy | `0100F7E00C70E000` | 1.0.5, 1.0.0 | v327680 (1.0.5, no DLC), Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Turnip V9). Opening cave reached with the Windows-built port. Lighting artifacts on hair, coat and arch. On-device preparation pending. |
+| Tales of Berseria Remastered | `0100E0D01F224000` | 1.0.5 | v262144 (1.0.5), Windows Dev APK and data verified, no DLC. Standalone Android creation and gameplay pending. |

@@ -20,8 +20,8 @@ body:
   - type: input
     id: versoes
     attributes:
-      label: Jogo, versão do jogo e versão do criador
-      placeholder: "Exemplo: Tears of the Kingdom 1.4.3, N+ Recomp 3.2.8 para Windows"
+      label: Jogo, Title ID, update e versão do criador / Game, Title ID, update and creator version
+      placeholder: "Tales of Berseria Remastered · 0100E0D01F224000 · 1.0.5 · N+ Recomp 3.7.5 Android"
     validations:
       required: true
   - type: textarea
