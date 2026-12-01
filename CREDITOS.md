@@ -4,7 +4,7 @@
 
 Sou **sinxzinho97**, desenvolvedor brasileiro independente. Mantenho os criadores para Android e Windows, o menu dos jogos e a integração de mods, controles, saves e drivers. Meu acesso a aparelhos de teste é limitado. Os relatos de quem joga em outros modelos ajudam a descobrir quais correções funcionam em cada GPU. [Perfil do mantenedor](https://github.com/sinxzinho97)
 
-O **Peanuts Native**, de **igawa6** e colaboradores, é outra inspiração do projeto. Seus perfis por versão, testes em aparelhos e investigações de renderização ajudaram no trabalho com NieR e Hogwarts Legacy. Obrigado também a **seedds** e aos colaboradores do **nxnative**, pelo motor de origem. [Peanuts Native](https://github.com/igawa6/peanuts-native) · [nxnative](https://github.com/seedds/nxnative)
+O **Peanuts Native**, de **igawa6** e colaboradores, é outra inspiração do projeto. Seus perfis por versão, testes em aparelhos e investigações de renderização ajudaram no trabalho com NieR e Hogwarts Legacy. A 3.7.6 também usa seu leitor de arquivos igArchive na preparação dos shaders de Crash Team Racing Nitro-Fueled. Obrigado também a **seedds** e aos colaboradores do **nxnative**, pelo motor de origem. [Peanuts Native](https://github.com/igawa6/peanuts-native) · [nxnative](https://github.com/seedds/nxnative)
 
 ## Renderização e driver opcional
 

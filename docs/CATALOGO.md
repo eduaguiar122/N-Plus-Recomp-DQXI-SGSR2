@@ -1,10 +1,10 @@
-# Catálogo do N+ Recomp 3.7.5
+# Catálogo do N+ Recomp 3.7.6
 
 Windows e Android incluem os mesmos 119 perfis. Compare o Title ID e a versão do seu jogo com a linha correspondente.
 Uma mesma obra pode ter edições regionais diferentes. O resultado de cada linha vale para a versão e o aparelho descritos.
 Jogável indica gameplay registrado. Experimental indica preparação ou gameplay inicial com pendências. Em desenvolvimento identifica os demais perfis em investigação.
 
-## Jogáveis (75)
+## Jogáveis (80)
 
 | Jogo | Title ID | Versões de referência | Registro de teste |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Jogável indica gameplay registrado. Experimental indica preparação ou gamepla
 | Divinity: Original Sin 2 - Definitive Edition | `010027400CDC6000` | 1.0.12 | v786432 Legion Y700 Gen 4 (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Donkey Kong Country Returns HD | `01009D901BC56000` | 1.1.0 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | DRAGON BALL: Sparking! ZERO | `010035F022078000` | 1.0.0, 2.0.73 | 1.0.0, 2.0.7 e 2.0.73 (início de gameplay) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8); 2.0.73: Batalha Personalizada e terreno em combate no Samsung Galaxy S25 FE (Exynos 2400, Xclipse 940, driver Samsung). |
+| DRAGON QUEST III HD-2D Remake | `01003E601E324000` | 1.1.2 | v262144 1.1.2 Galaxy S25 Ultra (Adreno 830, Qualcomm, Android 17); Venture Forth |
 | DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition | `01006C300E9F0000` | 1.0.4, 1.0.3 | 1.0.4 (início de gameplay) — Samsung Galaxy S25 Ultra (SM-S938B, Snapdragon 8 Elite, Adreno 830, N+ Turnip V8); referência anterior AYN Odin 2 (Adreno 740, Turnip). Versões 1.0.4 (v262144) e 1.0.3 (v196608) registradas com decodificador LZ5 embarcado. |
 | FINAL FANTASY RESONANCE | `0100606026F12000` | 1.0.1 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | FINAL FANTASY RESONANCE (Asian release) | `0100B8A026F14000` | 1.0.1 | v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) |
@@ -33,10 +34,12 @@ Jogável indica gameplay registrado. Experimental indica preparação ou gamepla
 | Graveyard Keeper 2 | `0100005027A18000` | 1.0.4 | v262144 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Hades II | `0100A00019DE0000` | 1.0.141667, 0.0.126424 | v655360 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Hollow Knight: Silksong | `010013C00E930000` | 1.0.30000 | v655360 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| Hyrule Warriors: Age of Calamity | `01002B00111A2000` | 1.3.0 | v327680 1.3.0 Galaxy S25 Ultra (Adreno 830, Turnip V10-Bandwidth); frame drops in battle |
 | Kirby and the Forgotten Land | `01004D300C5AE000` | 1.1.0 | v65536 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
 | Kirby’s Return to Dream Land Deluxe | `01006B601380E000` | 1.0.0 | v0 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
 | Layton's Mystery Journey: Katrielle and the Millionaires' Conspiracy DX+ | `0100FDB00AA80000` | 1.1.0 | v65536 iQOO 9 V2171A (Snapdragon 8 Gen 1, Adreno 730, Android 15) |
 | Lonely Mountains: Downhill | `0100A0C00E0DE000` | 1.0.5 | v0 Retroid Pocket 6 (QCS8550, Adreno 740, Android 13); PurpleVK-public git-62ac221a33 |
+| Mario Kart 8 Deluxe | `0100152000022000` | 4.0.0 | v1441792 4.0.0 Galaxy S25 Ultra |
 | Mario vs. Donkey Kong | `0100B99019412000` | 1.0.1 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | MEGAMAN BATTLE NETWORK LEGACY COLLECTION Vol.1 | `010038E016264000` | 1.0.2 | v131072 (1.0.2) AYN Odin 2 (QCS8550, Adreno 740, Android 13, Turnip), 2026-11-14 |
 | MEGAMAN BATTLE NETWORK LEGACY COLLECTION Vol.2 | `0100734016266000` | 1.0.3 | v196608 (1.0.3) AYN Odin 2 (QCS8550, Adreno 740, Android 13, Turnip), 2026-11-13 |
@@ -45,8 +48,10 @@ Jogável indica gameplay registrado. Experimental indica preparação ou gamepla
 | NEO: The World Ends with You | `010043B013C5C000` | 1.03 | v196608 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | NieR:Automata The End of YoRHa Edition (Asia) | `0100B8E016F76000` | 1.0.2, 1.0.3 | v65536 (1.0.2, no DLC) Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Android 17, Turnip V9); City Ruins exterior at 29.7-30.0 fps; prologue lighting pending |
 | NOBUNAGA'S AMBITION: Shinsei | `01007AB012872000` | 1.0.1 | v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16) |
+| OCTOPATH TRAVELER | `010057D006492000` | 1.0.5 | v327680 Red Magic Astra NP05J (Snapdragon 8 Elite, Adreno 830, Android 16); v327680 1.0.5 Galaxy S25 Ultra (Adreno 830, Qualcomm, Android 17) |
 | OCTOPATH TRAVELER 0 | `01005270232F2000` | 1.0.5 | v327680 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
 | Paper Mario: The Origami King | `0100A3900C3E2000` | 1.0.1 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
+| Paper Mario: The Thousand-Year Door | `0100ECD018EBE000` | 1.0.1, 1.0.0 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16); v0 1.0.0 Galaxy S25 Ultra (player report) |
 | Picross S＋ | `0100D7B01AE58000` | 1.0.1 | v65536 Retroid Pocket 6 (Adreno 740, Android 13); PurpleVK-public git-62ac221a33 |
 | Pokémon Brilliant Diamond | `0100000011D90000` | 1.3.0 | v393216 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
 | Pokémon Legends: Arceus | `01001F5010DFA000` | 1.1.1 | v262144 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) |
@@ -84,14 +89,15 @@ Jogável indica gameplay registrado. Experimental indica preparação ou gamepla
 | Xenoblade Chronicles: Definitive Edition | `0100FF500E34A000` | 2.0.0 | v262144 AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, Android 13); Turnip (vulkan.ad07xx.so) |
 | 歧路旅人0 OCTOPATH TRAVELER 0 | `01001300232F4000` | 1.0.5 | v327680 Xiaomi 23117RK66C (Android 16) |
 
-## Experimentais (2)
+## Experimentais (3)
 
 | Jogo | Title ID | Versões de referência | Registro de teste |
 | --- | --- | --- | --- |
-| Hogwarts Legacy | `0100F7E00C70E000` | 1.0.5, 1.0.0 | v327680 (1.0.5, no DLC), Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Turnip V9). Opening cave reached with the Windows-built port. Lighting artifacts on hair, coat and arch. On-device preparation pending. |
+| Crash Team Racing Nitro-Fueled | `0100F9F00C696000` | 1.0.15 | v983040 1.0.15 Galaxy S25 Ultra (Adreno 830); intro plays, title menu blocks progress |
+| Hogwarts Legacy | `0100F7E00C70E000` | 1.0.5, 1.0.0 | v327680 (1.0.5, no DLC), Samsung Galaxy S25 Ultra (Snapdragon 8 Elite, Adreno 830, Turnip V9). Gameplay confirmed through Hogwarts Castle / Slytherin corridor with material, particle, NonUniform and VLM320 shader fixes (30 fps, RED=0). On-device preparation and Exynos/Xclipse pending. |
 | Tales of Berseria Remastered | `0100E0D01F224000` | 1.0.5 | v262144 (1.0.5), Windows Dev APK and data verified, no DLC. Standalone Android creation and gameplay pending. |
 
-## Em desenvolvimento (42)
+## Em desenvolvimento (36)
 
 | Jogo | Title ID | Versões de referência | Registro de teste |
 | --- | --- | --- | --- |
@@ -99,26 +105,20 @@ Jogável indica gameplay registrado. Experimental indica preparação ou gamepla
 | ASTRAL CHAIN | `01007300020FA000` | 1.0.1 | Sem registro de gameplay. |
 | CAPTAIN TSUBASA 2: WORLD FIGHTERS | `01009720213B0000` | 1.0.6 | Sem registro de gameplay. |
 | Chained Echoes | `0100C510166F0000` | ? | Sem registro de gameplay. |
-| Crash Team Racing Nitro-Fueled | `0100F9F00C696000` | 1.0.15 | Sem registro de gameplay. |
 | DAVE THE DIVER | `010097F018538000` | 1.0.6.1267 | Sem registro de gameplay. |
 | Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2 | `0100AD80208A8000` | 1.80 | Sem registro de gameplay. |
 | Diablo III: Eternal Collection | `01001B300B9BE000` | 2.7.7.92380 | Sem registro de gameplay. |
 | Double Dragon Revive | `01006AE02236C000` | 1.0.0, N1.10 | Sem registro de gameplay. |
 | DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET | `010051C0134F8000` | 1.70 | Sem registro de gameplay. |
-| DRAGON QUEST III HD-2D Remake | `01003E601E324000` | 1.1.2 | Sem registro de gameplay. |
 | DRAGON QUEST VII Reimagined | `0100505021440000` | 1.1.0 | Referência NX2Android (experimental) — v65536 Lenovo Legion Y700 TB321FU (Snapdragon 8 Gen 3, Adreno 750, Android 16). Validação no N+ pendente. |
 | EA SPORTS FC 27 | `0100C49025D3E000` | 1.8d.6523, 1.8d.f570 | Sem registro de gameplay. |
 | FIFA 21 Legacy Edition | `01000A001171A000` | 1.0.7 | v0 Xiaomi 17 (Adreno 840, Android 17) |
 | FINAL FANTASY TACTICS - The Ivalice Chronicles | `010038B015560000` | 1.4.0, 1.5.1 | Sem registro de gameplay. |
-| Hyrule Warriors: Age of Calamity | `01002B00111A2000` | 1.3.0 | Sem registro de gameplay. |
 | Luigi's Mansion 3 | `0100DCA0064A6000` | 1.4.0 | Sem registro de gameplay. |
-| Mario Kart 8 Deluxe | `0100152000022000` | 4.0.0 | Sem registro de gameplay. |
 | Monster Sanctuary | `0100A0F00DA68000` | 2.1.0 | Sem registro de gameplay. |
 | My Time at Sandrock | `0100B63016916000` | 1.4.2.0 | Sem registro de gameplay. |
 | New Pokemon Snap | `0100F4300BF2C000` | ? | Sem registro de gameplay. |
 | NieR:Automata The End of YoRHa Edition (Global) | `010056B015FE8000` | 1.0.3 | v131072 Xiaomi POCO F5 23049PCD8G (Snapdragon 7+ Gen 2 SM7475, Adreno 725, Android 15; Mesa Turnip v26 R8); Xiaomi Pad 7 2410CRP4CG (Snapdragon 7+ Gen 3 SM7675; Mesa Turnip v26 R8) |
-| OCTOPATH TRAVELER | `010057D006492000` | 1.0.5 | v327680 Red Magic Astra NP05J (Snapdragon 8 Elite, Adreno 830, Android 16) |
-| Paper Mario: The Thousand-Year Door | `0100ECD018EBE000` | 1.0.1 | v65536 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) |
 | Persona 5 Royal | `01005CA01580E000` | 1.0.2 | Sem registro de gameplay. |
 | Resident Evil 4 | `010099A00BC1E000` | ? | Sem registro de gameplay. |
 | Rune Factory 3 Special | `0100E000191B4000` | 1.0.4 | O perfil foi avaliado com driver Turnip (Mesa). |

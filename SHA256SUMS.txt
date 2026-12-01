@@ -1,3 +1,2 @@
-99fba04ee609a7f3972462e5264d119e1d6b7ebd8ed61b79b8cc79de87f063a3  N-Plus-Recomp-3.7.5-android-arm64.apk
-0b060b9eefae9ad242589365fa6138ea129f98ca9a31b481eb4fe1248812b13d  N-Plus-Recomp-3.7.5-windows-x64.zip
-86e93ceeda63d5ab117012310c54b3e2839e229ad2185b3f1e5255bb5849c56d  n-plus-turnip-V8.zip
+e1b5e5f9192e1a61d884950ecd246d80f4782a34f65850b52caa9a854ec59bac  N-Plus-Recomp-3.7.6-android-arm64.apk
+435c21c4c413f0c47077e53d8728d28e00c509ce2a6f5d7e78daab676a2ecf77  N-Plus-Recomp-3.7.6-windows-x64.zip

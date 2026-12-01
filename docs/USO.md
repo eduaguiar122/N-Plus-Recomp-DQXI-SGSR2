@@ -35,6 +35,6 @@ Guarde o backup da assinatura em local privado. Quem possui essa chave pode assi
 
 ## Experimente o driver opcional
 
-O **N+ Turnip V8** é distribuído separadamente para GPUs Adreno compatíveis. Abra o menu de vídeo do jogo e importe o ZIP fechado. Selecione o driver e reinicie o jogo quando solicitado. Para comparar o resultado, use o mesmo save e as mesmas opções de vídeo. Você pode voltar ao driver do sistema pelo mesmo menu. [Guia do driver](DRIVER.md)
+A partir da 3.7.6, os próximos lançamentos de drivers terão um repositório próprio. Se você já tem um driver compatível com sua GPU, pode continuar usando-o. Abra o menu de vídeo do jogo e importe o ZIP fechado. Selecione o driver e reinicie o jogo quando solicitado. Para comparar o resultado, use o mesmo save e as mesmas opções de vídeo. Você pode voltar ao driver do sistema pelo mesmo menu. [Guia do driver](DRIVER.md)
 
 Se o jogo fechar, apresentar falha gráfica ou tiver travadas frequentes, abra **Preferências e diagnóstico → Salvar diagnóstico (ZIP)** e descreva o ocorrido nas Issues do projeto. Inclua a versão do criador, o jogo e a versão do jogo, o aparelho, a GPU e o driver escolhido. Confira o conteúdo do ZIP antes de anexá-lo. Arquivos do jogo, saves pessoais, `prod.keys` e backups de assinatura devem ficar com você. [Como coletar o diagnóstico](DIAGNOSTICOS.md)

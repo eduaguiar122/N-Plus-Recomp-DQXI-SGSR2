@@ -2,7 +2,7 @@
 
 O driver opcional da 3.7.5 é o **N+ Turnip V8** para Android ARM64 com Adreno 6xx, 7xx ou 8xx compatível. Em Mali, Xclipse e outras GPUs, use o driver do sistema. Baixe o ZIP e importe-o fechado pelo menu de vídeo do jogo. Para voltar ao driver de fábrica, selecione-o no mesmo menu e reinicie o jogo. [Baixar V8](https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.5/n-plus-turnip-V8.zip)
 
-O V8 mantém ajustes de profundidade da Adreno e trata uma falha do compilador de shaders que podia fechar o jogo em determinadas GPUs. O ZIP inclui as licenças e o arquivo `NOTICE.txt`, que identifica o ELF e o patch aplicados. O SHA-256 do patch é `3da83dcfe0e65e9dcf6123b8636cab3dd38523eb4804e8f189464cd1d46b1959`. [Patch da distribuição V8](../driver/patches/mesa-26.3.0-nplus-v8.patch) · [Notas técnicas V8](../driver/LEIA-ME-V8.txt) · [Checksums do download](../SHA256SUMS.txt)
+O V8 mantém ajustes de profundidade da Adreno e trata uma falha do compilador de shaders que podia fechar o jogo em determinadas GPUs. O ZIP inclui as licenças e o arquivo `NOTICE.txt`, que identifica o ELF e o patch aplicados. O SHA-256 do patch é `3da83dcfe0e65e9dcf6123b8636cab3dd38523eb4804e8f189464cd1d46b1959`. [Patch da distribuição V8](../driver/patches/mesa-26.3.0-nplus-v8.patch) · [Notas técnicas V8](../driver/LEIA-ME-V8.txt) · [Checksums do V8 na publicação 3.7.5](https://github.com/sinxzinho97/N-Plus-Recomp/blob/v3.7.5/SHA256SUMS.txt)
 
 Para montar a variante pública em Linux com as ferramentas indicadas abaixo, use `bash driver/compilar-turnip.sh package v8`. O ELF foi compilado com a identificação interna V9 antes da numeração pública V8. A receita verifica essa identificação e grava V8 no manifesto do ZIP.
 
