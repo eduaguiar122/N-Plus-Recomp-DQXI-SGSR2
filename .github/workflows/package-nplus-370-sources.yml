@@ -1,0 +1,111 @@
+name: Package N+ 3.7.0 Android build inputs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/dqxi/sgsr2-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out integration branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download and verify official 3.7.0 release ZIP
+        env:
+          EXPECTED_SHA256: 7d330c3b780a0c844e2fef2215913bd739e33214234d395a262cfd84b8c80136
+          RELEASE_URL: https://github.com/sinxzinho97/N-Plus-Recomp/releases/download/v3.7.0/N-Plus-Recomp-3.7.0-windows-x64.zip
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/N-Plus-Recomp-3.7.0-windows-x64.zip"
+          curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 30 \
+            "$RELEASE_URL" --output "$archive"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum --check
+          echo "Official release archive SHA-256 verified."
+          stat --format='Downloaded bytes: %s' "$archive"
+
+      - name: Build complete source bundle
+        run: |
+          set -euo pipefail
+          python3 tools/bundle_nplus_370_complete_android_build_inputs.py \
+            "$RUNNER_TEMP/N-Plus-Recomp-3.7.0-windows-x64.zip" \
+            --out "$RUNNER_TEMP/NPLUS_370_ANDROID_BUILD_INPUTS.zip"
+
+      - name: Validate bundle and write checksum
+        env:
+          ZIP_PATH: ${{ runner.temp }}/NPLUS_370_ANDROID_BUILD_INPUTS.zip
+        run: |
+          set -euo pipefail
+          python3 - "$ZIP_PATH" <<'PY'
+          import hashlib
+          import os
+          import sys
+          import zipfile
+
+          path = sys.argv[1]
+          required = {
+              "nxnative/dm/android/build.py",
+              "nxnative/dm/android/gfx_vk.h",
+              "nxnative/dm/android/gfx_vk_present.c",
+              "nxnative/dm/android/gfx_vk_exec.c",
+              "nxnative/dm/android/gfx_vk_tex.c",
+              "nxnative/dm/android/gfx_vk_framegen.c",
+              "nxnative/dm/gfx/nvn/hle_nvn.c",
+          }
+
+          with zipfile.ZipFile(path) as archive:
+              bad = archive.testzip()
+              if bad is not None:
+                  raise SystemExit(f"ZIP CRC failure: {bad}")
+              names = set(archive.namelist())
+              missing = sorted(required - names)
+              if missing:
+                  raise SystemExit("Missing renderer sources: " + ", ".join(missing))
+              manifest = archive.read("BUILD_INPUTS_MANIFEST.tsv").decode("utf-8")
+              selected = next(
+                  (line.split("\t", 1)[1] for line in manifest.splitlines()
+                   if line.startswith("selected_files\t")), None
+              )
+              if selected is None:
+                  raise SystemExit("selected_files missing from bundle manifest")
+
+          digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+          checksum_path = path + ".sha256"
+          with open(checksum_path, "w", encoding="utf-8") as handle:
+              handle.write(f"{digest}  {os.path.basename(path)}\n")
+
+          size = os.path.getsize(path)
+          summary = (
+              "## N+ 3.7.0 source bundle\n\n"
+              f"- Files in bundle: **{selected}**\n"
+              f"- ZIP size: **{size:,} bytes**\n"
+              f"- ZIP SHA-256: {digest}\n"
+              "- Renderer core files: **all present**\n"
+              "- ZIP CRC validation: **passed**\n"
+          )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary)
+          print(summary)
+          PY
+
+      - name: Upload source bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NPLUS_370_ANDROID_BUILD_INPUTS
+          path: |
+            ${{ runner.temp }}/NPLUS_370_ANDROID_BUILD_INPUTS.zip
+            ${{ runner.temp }}/NPLUS_370_ANDROID_BUILD_INPUTS.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
