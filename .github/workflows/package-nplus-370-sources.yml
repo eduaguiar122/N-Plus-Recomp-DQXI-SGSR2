@@ -1,6 +1,11 @@
 name: Package N+ 3.7.0 Android build inputs
 
 on:
+  push:
+    branches:
+      - dqxi/sgsr2-integration
+    paths:
+      - .github/workflows/package-nplus-370-sources.yml
   workflow_dispatch:
 
 permissions:
