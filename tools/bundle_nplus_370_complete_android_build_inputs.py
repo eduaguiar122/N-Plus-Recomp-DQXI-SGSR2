@@ -54,7 +54,8 @@ EXCLUDED_DIRS = {
     "out", "build", "dist", "cache", "caches",
 }
 MAX_FILES = 10000
-MAX_TOTAL_BYTES = 300 * 1024 * 1024
+# Measured 3.7.0 source selection: 358,454,986 bytes; retain a hard 400 MiB ceiling.
+MAX_TOTAL_BYTES = 400 * 1024 * 1024
 MAX_SINGLE_FILE = 64 * 1024 * 1024
 
 
