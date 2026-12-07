@@ -6,6 +6,7 @@ on:
       - dqxi/sgsr2-integration
     paths:
       - .github/workflows/package-nplus-370-sources.yml
+      - tools/bundle_nplus_370_complete_android_build_inputs.py
   workflow_dispatch:
 
 permissions:
@@ -85,7 +86,11 @@ jobs:
               if selected is None:
                   raise SystemExit("selected_files missing from bundle manifest")
 
-          digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+          digest_object = hashlib.sha256()
+          with open(path, "rb") as source_file:
+              for block in iter(lambda: source_file.read(8 * 1024 * 1024), b""):
+                  digest_object.update(block)
+          digest = digest_object.hexdigest()
           checksum_path = path + ".sha256"
           with open(checksum_path, "w", encoding="utf-8") as handle:
               handle.write(f"{digest}  {os.path.basename(path)}\n")
