@@ -44,7 +44,7 @@ Pré-requisitos:
    O comando `preparar` gera dois APKs e confere a assinatura v2 de cada um:
    - `dqxi-sgsr2.apk`: o port com o SGSR 2;
    - `dqxi-restore.apk`: o port com o motor original. Guarde-o, é o caminho de volta.
-5. Abra o jogo: **Gráficos → SGSR 2 (upscaler temporal) → Ligado**. A troca vale na hora. Na 3.7.6 as linhas aparecem em *Gráficos avançados*, em inglês, porque o menu Java do port não é trocado (veja `ARQUITETURA.md`).
+5. Abra o jogo: **Gráficos → SGSR 2 (upscaler temporal) → Ligado**. A troca vale na hora. Na 3.7.6 as linhas aparecem em *Gráficos avançados*, porque o menu Java do port não é trocado (veja `ARQUITETURA.md`). Os textos saem em português quando o menu do N+ está em português.
 6. Para gerar o relatório de diagnóstico:
    ```bash
    bash dqxi_sgsr2.sh diag-ligar
@@ -75,7 +75,7 @@ O script:
 - compila com o NDK r27c, a revisão fixada pelo N+;
 - recusa o resultado se o `game_profile.h` não for idêntico ao do motor oficial do DQXI (`44f87aee…`).
 
-O mesmo comando, em duas pastas diferentes, gerou `8f68d03d…` nas duas vezes.
+O mesmo código, compilado em duas pastas diferentes, gerou `fc9eb1a1…` nas duas vezes.
 
 ## Estado atual (níveis 1–9 do handoff)
 

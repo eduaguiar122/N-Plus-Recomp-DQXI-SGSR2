@@ -171,7 +171,16 @@ A meta do handoff (custo menor que o ganho de renderizar a 1600×900 em vez da s
 
   A troca vale na hora (`vk_sgsr2_set`) e fica salva em `graphics.settings`.
 - **O painel Java do 3.7.6 agrupa as linhas nativas por seção.** O `classes.dex` oficial não conhece a seção nova, então as linhas aparecem
-  em *Gráficos avançados*, em inglês.
+  em *Gráficos avançados*.
+- **Textos PT-BR sem trocar o dex** (COMPROVADO_CODIGO, COMPROVADO_BUILD; no aparelho PENDENTE):
+  - o `translate()` do dex oficial mostra como vieram os rótulos que não conhece;
+  - por isso o motor escreve as linhas do SGSR 2 já em português quando o menu está em português (`sg_pt()` em `graphics_android.c`);
+  - a regra é a de `GameMenuTheme.portuguese()`: primeiro `language` em `shared_prefs/nx2_menu_ui.xml` (`pt`, `en` ou `auto`); com `auto`
+    ou sem o arquivo, o idioma do sistema (`persist.sys.locale`, depois `ro.product.locale`) com idioma `pt` ou país `BR`;
+  - releitura a cada 2 s, então trocar o idioma no menu vale sem reiniciar;
+  - os nomes de seção ficam em inglês, porque o Java agrupa por eles e não os mostra;
+  - limite: um idioma por app do Android 13+ que só mude o `Locale` do app, sem a escolha do menu, não é visto pelo motor. A escolha
+    no próprio menu do N+ sempre é.
 - **A seção própria e os textos PT-BR estão no patch** (`MenuSections.java`, `GameMenu.java`, COMPROVADO_BUILD com `javac` + `d8`), mas não
   são instalados por padrão. O dex oficial traz `PackImportActivity`, que não está no código publicado; trocar o dex perderia essa tela.
   BLOQUEADO até o N+ publicar `android/first-run/`.

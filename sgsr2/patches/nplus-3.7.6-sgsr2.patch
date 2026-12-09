@@ -78,7 +78,7 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..a1a9569
+index 0000000..2989635
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 @@ -0,0 +1,487 @@
@@ -100,7 +100,7 @@ index 0000000..a1a9569
 +// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
 +// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
 +// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
-+#define SG_HOOK_REV "nplus-3.7.6-2026-12-09.1"
++#define SG_HOOK_REV "nplus-3.7.6-2026-12-09.2"
 +#include "gfx_vk_sgsr2.h"
 +#include "gfx_vk_sgsr2_frame.h"
 +#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
@@ -1559,11 +1559,15 @@ index 0000000..3b49be7
 +/* clip_to_prev = inverse(now) x before for row-vector world-to-clip matrices (Unreal Engine); 0 when singular or not finite. */
 +int vk_sgsr2_clip_to_prev(const float now[16], const float before[16], float out[4][4], int *same_camera);
 diff --git a/nxnative/dm/android/graphics_android.c b/nxnative/dm/android/graphics_android.c
-index 1bf6b53..a3aeb7e 100644
+index 1bf6b53..1139d92 100644
 --- a/nxnative/dm/android/graphics_android.c
 +++ b/nxnative/dm/android/graphics_android.c
-@@ -13,11 +13,12 @@
+@@ -11,13 +11,16 @@
+ #include <stdio.h>
+ #include <stdlib.h>
  #include <string.h>
++#include <sys/system_properties.h>
++#include <time.h>
  #include <unistd.h>
  
 -enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR };
@@ -1576,19 +1580,78 @@ index 1bf6b53..a3aeb7e 100644
  } graphics_choice;
  enum { GRAPHICS_SETTINGS_VERSION = 2 };
  static int write_graphics_settings(graphics_choice choice);
-@@ -30,6 +31,11 @@ static const char *const fg_mode_labels[] = {"Off", "1.5x", "2x", "3x"};
+@@ -30,6 +33,70 @@ static const char *const fg_mode_labels[] = {"Off", "1.5x", "2x", "3x"};
  static const int fg_target_options[] = {0, 60, 90};
  enum { FG_TARGET_N = (int)(sizeof fg_target_options / sizeof fg_target_options[0]) };
  static const int fg_flow_options[] = {100, 75, 50, 25};
 +static const int sg_sharp_options[] = {0, 25, 50, 80};
-+static const char *const sg_sharp_labels[] = {"Off", "Light", "Medium", "Strong"};
-+static const char *const sg_jitter_labels[] = {"Off", "4x4 path", "Halton 8", "Halton 16", "Halton 32"};
-+static const char *const sg_debug_labels[] = {"Off", "Change (pixel)", "Change (4x4)", "History weight", "Frame vs history"};
++static const char *const sg_sharp_labels[2][4] = {{"Off", "Light", "Medium", "Strong"}, {"Desligada", "Leve", "M\u00e9dia", "Forte"}};
++static const char *const sg_jitter_labels[2][5] = {{"Off", "4x4 path", "Halton 8", "Halton 16", "Halton 32"},
++                                                   {"Desligado", "Padr\u00e3o 4\u00d74", "Halton 8", "Halton 16", "Halton 32"}};
++static const char *const sg_debug_labels[2][5] = {{"Off", "Change (pixel)", "Change (4x4)", "History weight", "Frame vs history"},
++                                                  {"Desligada", "Mudan\u00e7a (pixel)", "Mudan\u00e7a (4\u00d74)", "Peso do hist\u00f3rico", "Quadro \u00d7 hist\u00f3rico"}};
 +static int sg_sharp_idx(int v) { for (int i = 0; i < 4; i++) if (sg_sharp_options[i] == v) return i; return 0; }
++// The SGSR 2 rows in the menu's language. The 3.7.6 classes.dex translates the rows it knows and shows the others as the host writes them, and
++// the port keeps that dex (it holds code that is not in the published source): so the host writes the SGSR 2 rows in Portuguese itself when the
++// Java menu is in Portuguese. The same decision as GameMenuTheme.portuguese(): the menu's own choice ("language" in
++// shared_prefs/nx2_menu_ui.xml: auto, pt or en), else the system locale (language pt, or country BR). Section names stay English: the Java
++// menu groups rows by them, never shows them.
++// SG_LANG_BEGIN (sgsr2/tests/test_menu_lang.py compiles this function on its own, from the patch)
++static int sg_lang_pt(const char *prefs, const char *locale) {
++    const char *k = prefs ? strstr(prefs, "name=\"language\"") : NULL;
++    if (k && (k = strchr(k, '>')) != NULL) {
++        char v[16]; size_t n = 0;
++        for (k++; *k && *k != '<' && n + 1 < sizeof v; k++) v[n++] = *k;
++        v[n] = 0;
++        if (strcmp(v, "auto") != 0) return strcmp(v, "pt") == 0;
++    }
++    if (!locale || !*locale) return 0;
++    size_t n = strcspn(locale, "-_");
++    if (n == 2 && (locale[0] | 32) == 'p' && (locale[1] | 32) == 't') return 1;
++    for (const char *p = locale + n; *p; p += strcspn(p, "-_")) {
++        p++;
++        if (strcspn(p, "-_") == 2 && (p[0] | 32) == 'b' && (p[1] | 32) == 'r') return 1;
++    }
++    return 0;
++}
++// SG_LANG_END
++static int sg_pt(void) {   // read again at most every 2 s: the menu can change language while open
++    static int cached; static time_t at;
++    struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
++    if (at && now.tv_sec - at < 2) return cached;
++    at = now.tv_sec ? now.tv_sec : 1;
++    char prefs[4096] = "", path[1024], locale[PROP_VALUE_MAX] = "";
++    const char *save = getenv("DM_SAVE");   // <internalDataPath>/save (front_android.c), internalDataPath = <app data>/files
++    size_t l = save ? strlen(save) : 0;
++    if (l && l < sizeof path - 40) {
++        memcpy(path, save, l + 1);
++        char *s = strrchr(path, '/'); if (s) *s = 0;
++        s = strrchr(path, '/');
++        if (s) {
++            memcpy(s, "/shared_prefs/nx2_menu_ui.xml", sizeof "/shared_prefs/nx2_menu_ui.xml");
++            FILE *f = fopen(path, "r");
++            if (f) { size_t r = fread(prefs, 1, sizeof prefs - 1, f); prefs[r] = 0; fclose(f); }
++        }
++    }
++    if (__system_property_get("persist.sys.locale", locale) <= 0) __system_property_get("ro.product.locale", locale);
++    cached = sg_lang_pt(prefs, locale);
++    return cached;
++}
++#define SGT(pt, en) (sg_pt() ? (pt) : (en))
++// vk_sgsr2_status's line (gfx_vk_exec_sgsr2.inc, English) in Portuguese
++static void sg_status_pt(char *buf, size_t n, int st) {
++    unsigned a, b, c, d; unsigned long long k;
++    if (st == 1 && sscanf(buf, "Active %ux%u -> %ux%u", &a, &b, &c, &d) == 4) snprintf(buf, n, "Ativo %ux%u \u2192 %ux%u", a, b, c, d);
++    else if (st == 2 && sscanf(buf, "Waiting (%llu", &k) == 1) snprintf(buf, n, "Aguardando (%llu pelo jogo)", k);
++    else if (st == 0) snprintf(buf, n, "Desligado");
++    else if (st < 0 && strstr(buf, "pipelines")) snprintf(buf, n, "Indispon\u00edvel: falha no Vulkan");
++    else if (st < 0 && strstr(buf, "profile")) snprintf(buf, n, "Sem perfil SGSR 2 para este jogo");
++    else if (st < 0) snprintf(buf, n, "Indispon\u00edvel nesta vers\u00e3o");
++}
  static pthread_mutex_t g_gfx_mu = PTHREAD_MUTEX_INITIALIZER;
  static _Atomic int g_gfx_on, g_gfx_hi = 2, g_gfx_ver;
  static _Atomic int g_frame_skip, g_present_filter, g_vsync_mode;
-@@ -42,6 +48,8 @@ extern void vk_fg_set_dll(const char *path) __attribute__((weak));
+@@ -42,6 +109,8 @@ extern void vk_fg_set_dll(const char *path) __attribute__((weak));
  extern int vk_fg_status(char *buf, size_t n) __attribute__((weak));
  extern void dm_graphics_lsfg_import(void) __attribute__((weak));
  extern int dm_drivers_lsfg_path(char *out, int cap) __attribute__((weak));
@@ -1597,7 +1660,7 @@ index 1bf6b53..a3aeb7e 100644
  static const char *const filter_labels[] = {
      "Default (bilinear)", "Nearest neighbor", "Bicubic",
      "AMD FidelityFX Super Resolution 1", "Snapdragon GSR 1 (SGSR 1)"
-@@ -117,6 +125,7 @@ static void gfx_apply_live(const graphics_choice *choice) {
+@@ -117,6 +186,7 @@ static void gfx_apply_live(const graphics_choice *choice) {
      atomic_store_explicit(&g_frame_skip, choice->frame_skip, memory_order_relaxed);
      atomic_store_explicit(&g_present_filter, choice->present_filter, memory_order_relaxed);
      if (vk_fg_set) vk_fg_set(choice->fg_mode, choice->fg_target, choice->fg_flow);
@@ -1605,7 +1668,7 @@ index 1bf6b53..a3aeb7e 100644
      if (choice->dyn_scale < 0) { if (g_gfx.has_base_dyn) setenv("DM_DYN_SCALE", g_gfx.base_dyn, 1); else unsetenv("DM_DYN_SCALE"); }
      else if (choice->dyn_scale == 0) setenv("DM_DYN_SCALE", "0", 1);
      else { char b[16]; snprintf(b, sizeof b, "0.%d", choice->dyn_scale); setenv("DM_DYN_SCALE", b, 1); }
-@@ -139,7 +148,8 @@ void dm_graphics_init(const char *root) {
+@@ -139,7 +209,8 @@ void dm_graphics_init(const char *root) {
          .scale = 100,
          .aniso = af && aniso_ok(atoi(af)) ? atoi(af) : 0,
          .threads = 2,
@@ -1615,7 +1678,7 @@ index 1bf6b53..a3aeb7e 100644
      };
      snprintf(g_gfx.path, sizeof g_gfx.path, "%s/graphics.settings", root);
      g_gfx.lsfg_path[0] = 0;
-@@ -187,6 +197,10 @@ void dm_graphics_init(const char *root) {
+@@ -187,6 +258,10 @@ void dm_graphics_init(const char *root) {
                  if (value == 0 || fg_target_idx(value) != 0) g_gfx.next.fg_target = value;
              }
              else if (sscanf(line, "fg_flow=%d", &value) == 1 && (value == 100 || value == 75 || value == 50 || value == 25)) g_gfx.next.fg_flow = value;
@@ -1626,7 +1689,7 @@ index 1bf6b53..a3aeb7e 100644
          }
          int read_ok = !ferror(f);
          if (fclose(f) != 0) read_ok = 0;
-@@ -256,8 +270,8 @@ static int write_graphics_settings(graphics_choice choice) {
+@@ -256,8 +331,8 @@ static int write_graphics_settings(graphics_choice choice) {
      char tmp[720]; snprintf(tmp, sizeof tmp, "%s.new", g_gfx.path);
      FILE *f = fopen(tmp, "w");
      if (!f) return 0;
@@ -1637,7 +1700,7 @@ index 1bf6b53..a3aeb7e 100644
      if (fflush(f) || fsync(fileno(f))) ok = 0;
      if (fclose(f)) ok = 0;
      if (ok && rename(tmp, g_gfx.path) == 0) return 1;
-@@ -284,6 +298,7 @@ static int gfx_save(graphics_choice choice) {
+@@ -284,6 +359,7 @@ static int gfx_save(graphics_choice choice) {
          g_gfx.active.fg_mode = choice.fg_mode;
          g_gfx.active.fg_target = choice.fg_target;
          g_gfx.active.fg_flow = choice.fg_flow;
@@ -1645,7 +1708,7 @@ index 1bf6b53..a3aeb7e 100644
          gfx_apply_live(&choice);
          g_gfx.error[0] = 0;
          pthread_mutex_unlock(&g_gfx_mu);
-@@ -298,7 +313,8 @@ void dm_graphics_open(void) {
+@@ -298,7 +374,8 @@ void dm_graphics_open(void) {
  void dm_graphics_back(void) {
      pthread_mutex_lock(&g_gfx_mu);
      int home = g_gfx.screen == GP_HOME;
@@ -1655,7 +1718,7 @@ index 1bf6b53..a3aeb7e 100644
                   : g_gfx.screen == GP_PRESENT ? GP_PERF
                   : g_gfx.screen == GP_INFO ? g_gfx.info_return : GP_HOME;
      g_gfx.ptr = -1;
-@@ -309,7 +325,7 @@ void dm_graphics_back(void) {
+@@ -309,7 +386,7 @@ void dm_graphics_back(void) {
  static int gfx_selectable(int row) {
      if (row == OVM_ROWS - 1) return 1;
      pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; pthread_mutex_unlock(&g_gfx_mu);
@@ -1664,7 +1727,7 @@ index 1bf6b53..a3aeb7e 100644
      if (screen == GP_PRESENT) return row == 1 || row == 2 || row == 3 || row == 5;
      return (screen == GP_CLOSE || screen == GP_INFO) && row == 5;
  }
-@@ -325,15 +341,22 @@ static void gfx_do(int row, int info, int direction) {
+@@ -325,15 +402,22 @@ static void gfx_do(int row, int info, int direction) {
      dm_haptics_android_tap();
      pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; graphics_choice choice = g_gfx.next;
      if (screen == GP_INFO) { g_gfx.page++; pthread_mutex_unlock(&g_gfx_mu); gfx_changed(); return; }
@@ -1690,7 +1753,7 @@ index 1bf6b53..a3aeb7e 100644
      if (screen == GP_FRAMEGEN) {
          if (row == 1) choice.fg_mode = fg_mode_options[(fg_mode_idx(choice.fg_mode) + (direction < 0 ? 3 : 1)) % 4];
          else if (row == 2) choice.fg_target = fg_target_options[(fg_target_idx(choice.fg_target) + (direction < 0 ? FG_TARGET_N - 1 : 1)) % FG_TARGET_N];
-@@ -413,6 +436,13 @@ void dm_graphics_command(int row, int value, int secondary) {
+@@ -413,6 +497,13 @@ void dm_graphics_command(int row, int value, int secondary) {
          else if (row == 4) { dm_haptics_android_tap(); if (dm_graphics_lsfg_import) dm_graphics_lsfg_import(); return; }
          else if (row == 5) { gfx_info(); return; }
          else return;
@@ -1704,7 +1767,7 @@ index 1bf6b53..a3aeb7e 100644
      } else return;
      dm_haptics_android_tap(); gfx_save(choice);
  }
-@@ -457,10 +487,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -457,10 +548,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
      memset(rows, 0, sizeof(ov_srow) * OVM_ROWS);
      pthread_mutex_lock(&g_gfx_mu); GFX_ROW(6, OVS_BACK, "Back");
      int screen = g_gfx.screen;
@@ -1719,36 +1782,39 @@ index 1bf6b53..a3aeb7e 100644
          if (view->index >= 0 && view->index < view->count) {
              screen = screens[view->index];
              view->section = sections[view->index];
-@@ -568,15 +598,40 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -568,15 +659,46 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
              snprintf(rows[5].right, sizeof rows[5].right, "%s",
                       fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Import Lossless.dll"));
          } else {
 -            GFX_ROW(5, OVS_BUTTON, "Rendering info"); snprintf(rows[5].right, sizeof rows[5].right, ">");
-+            GFX_ROW(5, OVS_BUTTON, "SGSR 2 (temporal upscaler)"); snprintf(rows[5].right, sizeof rows[5].right, ">");
++            GFX_ROW(5, OVS_BUTTON, "%s", SGT("SGSR 2 (upscaler temporal)", "SGSR 2 (temporal upscaler)")); snprintf(rows[5].right, sizeof rows[5].right, ">");
          }
 +    } else if (screen == GP_SGSR2) {
-+        char sg_st[96] = "";
++        char sg_st[96] = ""; const int pt = sg_pt();
 +        int st = vk_sgsr2_status ? vk_sgsr2_status(sg_st, sizeof sg_st) : -1;
 +        if (!vk_sgsr2_status) snprintf(sg_st, sizeof sg_st, "Unavailable in this build");
-+        GFX_ROW(0, OVS_TITLE, "SGSR 2 (temporal upscaler)");
-+        snprintf(rows[0].right, sizeof rows[0].right, "%s", st == 1 ? "Active" : st == 2 ? "Waiting" : st < 0 ? "Unavailable" : "Off");
++        if (pt) sg_status_pt(sg_st, sizeof sg_st, st);
++        GFX_ROW(0, OVS_TITLE, "%s", pt ? "SGSR 2 (upscaler temporal)" : "SGSR 2 (temporal upscaler)");
++        snprintf(rows[0].right, sizeof rows[0].right, "%s", pt ? (st == 1 ? "Ativo" : st == 2 ? "Aguardando" : st < 0 ? "Indispon\u00edvel" : "Desligado")
++                                                             : (st == 1 ? "Active" : st == 2 ? "Waiting" : st < 0 ? "Unavailable" : "Off"));
 +        GFX_ROW(1, OVS_CHOICE, "SGSR 2");
 +        rows[1].option_count = 2; rows[1].value = g_gfx.next.sg_on ? 1 : 0;
-+        snprintf(rows[1].options[0], sizeof rows[1].options[0], "Off"); snprintf(rows[1].options[1], sizeof rows[1].options[1], "On");
++        snprintf(rows[1].options[0], sizeof rows[1].options[0], "%s", pt ? "Desligado" : "Off");
++        snprintf(rows[1].options[1], sizeof rows[1].options[1], "%s", pt ? "Ligado" : "On");
 +        snprintf(rows[1].right, sizeof rows[1].right, "%s", rows[1].options[rows[1].value]);
-+        GFX_ROW(2, OVS_CHOICE, "Sharpening (RCAS)");
++        GFX_ROW(2, OVS_CHOICE, "%s", pt ? "Nitidez (RCAS)" : "Sharpening (RCAS)");
 +        rows[2].option_count = 4; rows[2].value = sg_sharp_idx(g_gfx.next.sg_sharp);
-+        for (int i = 0; i < 4; i++) snprintf(rows[2].options[i], sizeof rows[2].options[i], "%s", sg_sharp_labels[i]);
++        for (int i = 0; i < 4; i++) snprintf(rows[2].options[i], sizeof rows[2].options[i], "%s", sg_sharp_labels[pt][i]);
 +        snprintf(rows[2].right, sizeof rows[2].right, "%s", rows[2].options[rows[2].value]);
-+        GFX_ROW(3, OVS_CHOICE, "Sub-pixel jitter");
++        GFX_ROW(3, OVS_CHOICE, "%s", pt ? "Jitter de subpixel" : "Sub-pixel jitter");
 +        rows[3].option_count = 5; rows[3].value = g_gfx.next.sg_jitter >= 0 && g_gfx.next.sg_jitter <= 4 ? g_gfx.next.sg_jitter : 0;
-+        for (int i = 0; i < 5; i++) snprintf(rows[3].options[i], sizeof rows[3].options[i], "%s", sg_jitter_labels[i]);
++        for (int i = 0; i < 5; i++) snprintf(rows[3].options[i], sizeof rows[3].options[i], "%s", sg_jitter_labels[pt][i]);
 +        snprintf(rows[3].right, sizeof rows[3].right, "%s", rows[3].options[rows[3].value]);
-+        GFX_ROW(4, OVS_CHOICE, "Debug view");
++        GFX_ROW(4, OVS_CHOICE, "%s", pt ? "Visualiza\u00e7\u00e3o de diagn\u00f3stico" : "Debug view");
 +        rows[4].option_count = 5; rows[4].value = g_gfx.next.sg_debug >= 0 && g_gfx.next.sg_debug <= 4 ? g_gfx.next.sg_debug : 0;
-+        for (int i = 0; i < 5; i++) snprintf(rows[4].options[i], sizeof rows[4].options[i], "%s", sg_debug_labels[i]);
++        for (int i = 0; i < 5; i++) snprintf(rows[4].options[i], sizeof rows[4].options[i], "%s", sg_debug_labels[pt][i]);
 +        snprintf(rows[4].right, sizeof rows[4].right, "%s", rows[4].options[rows[4].value]);
-+        GFX_ROW(5, OVS_BUTTON, "SGSR 2 status");   // own label: the 3.7.6 dashboard groups rows by label/section
++        GFX_ROW(5, OVS_BUTTON, "%s", pt ? "Situa\u00e7\u00e3o do SGSR 2" : "SGSR 2 status");   // own label: the 3.7.6 dashboard groups rows by label/section
 +        snprintf(rows[5].right, sizeof rows[5].right, "%s", view ? sg_st : ">");
      } else if (screen == GP_CLOSE) {
          GFX_ROW(0, OVS_TITLE, "Apply on next launch?"); GFX_ROW(1, OVS_NOTE, "Save your game before closing."); GFX_ROW(2, OVS_NOTE, "Unsaved progress will be lost.");
@@ -1758,25 +1824,32 @@ index 1bf6b53..a3aeb7e 100644
 -        char text[2000], fg_st[160] = "";
 +        char text[2000], fg_st[160] = "", sg_st[96] = "";
          if (vk_fg_status) vk_fg_status(fg_st, sizeof fg_st);
-+        if (vk_sgsr2_status) vk_sgsr2_status(sg_st, sizeof sg_st); else snprintf(sg_st, sizeof sg_st, "Unavailable in this build");
++        int sg = vk_sgsr2_status ? vk_sgsr2_status(sg_st, sizeof sg_st) : -1;
++        if (!vk_sgsr2_status) snprintf(sg_st, sizeof sg_st, "Unavailable in this build");
++        const int pt = sg_pt();
++        if (pt) sg_status_pt(sg_st, sizeof sg_st, sg);
          if (screen == GP_ERROR) snprintf(text, sizeof text, "%s", g_gfx.error);
          else snprintf(text, sizeof text,
              "Vulkan caches pipelines on disk.\nScene resolution stays native 1x.\n"
-@@ -584,8 +639,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -584,8 +706,14 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
              "Screen scaling filter includes Bilinear, Nearest, Bicubic, AMD FSR 1 and Qualcomm SGSR 1.\n"
              "Import Lossless.dll for 1.5x, 2x or 3x frame generation.\n"
              "Limit generated output to 60 or 90 FPS, or use the multiplier alone.\n"
 -            "LSFG status: %s\n%s",
 -            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"), g_gfx.runtime);
 +            "LSFG status: %s\n"
-+            "SGSR 2 replaces the game's own upscale with Qualcomm's temporal upscaler (depth and camera reprojection). It runs before the HUD and before LSFG, and is independent of both.\n"
-+            "SGSR 2 status: %s\n%s",
-+            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"), sg_st, g_gfx.runtime);
++            "%s %s\n%s",
++            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"),
++            pt ? "O SGSR 2 troca o upscale do pr\u00f3prio jogo pelo upscaler temporal da Qualcomm (profundidade e reproje\u00e7\u00e3o da c\u00e2mera). Ele roda antes do HUD e "
++                 "antes do LSFG, e \u00e9 independente dos dois.\nSitua\u00e7\u00e3o do SGSR 2:"
++               : "SGSR 2 replaces the game's own upscale with Qualcomm's temporal upscaler (depth and camera reprojection). It runs before the HUD and "
++                 "before LSFG, and is independent of both.\nSGSR 2 status:",
++            sg_st, g_gfx.runtime);
          char lines[48][80]; int n = gfx_lines(text, lines, 48), pages = (n + 3) / 4; if (pages < 1) pages = 1;
          int page = dm_menu_slice(view, &g_gfx.page, pages);
          GFX_ROW(0, OVS_TITLE, "%s", screen == GP_ERROR ? "Rendering error" : "Rendering information"); snprintf(rows[0].right, sizeof rows[0].right, "%d/%d", page + 1, pages);
 diff --git a/nxnative/dm/android/java/org/nx2a/GameMenu.java b/nxnative/dm/android/java/org/nx2a/GameMenu.java
-index af1ac38..3a851be 100644
+index af1ac38..d8ae205 100644
 --- a/nxnative/dm/android/java/org/nx2a/GameMenu.java
 +++ b/nxnative/dm/android/java/org/nx2a/GameMenu.java
 @@ -1028,6 +1028,20 @@ final class GameMenu {
@@ -1807,16 +1880,16 @@ index af1ac38..3a851be 100644
 +            case "SGSR 2": return str(
 +                "Upscaler temporal da Qualcomm (SGSR 2) dentro do motor: usa a cor e a profundidade da cena e os quadros anteriores para reconstruir a imagem antes do HUD. Funciona separado do LSFG e do filtro de escala da imagem. A troca vale na hora.",
 +                "Qualcomm's temporal upscaler (SGSR 2) inside the engine: it uses the scene's color, depth and previous frames to rebuild the image before the HUD. It is separate from LSFG and from the screen scaling filter. Changes apply immediately.");
-+            case "Sharpening (RCAS)": return str(
++            case "Sharpening (RCAS)": case "Nitidez (RCAS)": return str(
 +                "Nitidez aplicada depois do SGSR 2. Leve é o padrão; valores fortes podem realçar serrilhados.",
 +                "Sharpening applied after SGSR 2. Light is the default; strong values can emphasize aliasing.");
-+            case "Sub-pixel jitter": return str(
++            case "Sub-pixel jitter": case "Jitter de subpixel": return str(
 +                "Desloca a câmera em frações de pixel a cada quadro para o SGSR 2 juntar mais detalhes. Desligado é o mais seguro; os padrões Halton dão mais detalhe e podem tremer em alguns objetos.",
 +                "Shifts the camera by fractions of a pixel each frame so SGSR 2 gathers more detail. Off is the safest; Halton patterns give more detail and may shimmer on some objects.");
-+            case "Debug view": return str(
++            case "Debug view": case "Visualização de diagnóstico": return str(
 +                "Mostra mapas internos do SGSR 2 para diagnóstico. Deixe Desligado para jogar.",
 +                "Shows SGSR 2 internal maps for diagnosis. Leave Off to play.");
-+            case "SGSR 2 status": return str(
++            case "SGSR 2 status": case "Situação do SGSR 2": return str(
 +                "Ativo indica que o SGSR 2 está reconstruindo os quadros do jogo. Aguardando indica que o jogo ainda não desenhou a cena esperada.",
 +                "Active means SGSR 2 is rebuilding the game's frames. Waiting means the game has not drawn the expected scene yet.");
              case "Target FPS": return GameStrings.label("Escolha 60 ou 90 FPS para limitar os quadros adicionais. Em 'Apenas multiplicador', a geração acompanha o FPS real do jogo usando o multiplicador escolhido.");

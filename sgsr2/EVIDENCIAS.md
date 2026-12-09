@@ -21,14 +21,15 @@ Ambiente de build: Linux x86-64; Android NDK r27c (27.2.12479018); Python 3; gls
 | Build | SHA-256 | Tamanho | Classe |
 | --- | --- | --- | --- |
 | 3.7.6 pristino, release (r27c, O2) | `e82d1dfd2074aec0dbe07233cd1174747f27e0e6bb4fb53fe06316b792d59a73` | 2 955 672 | COMPROVADO_BUILD |
-| **3.7.6 + SGSR 2, release** (`nplus-3.7.6-2026-12-09.1`) | **`8f68d03d22c9285c552e3f83f83f8c34fae2f48fabaa30437e6e8a0f6d5a4751`** | 3 035 512 | COMPROVADO_BUILD. Reproduzido duas vezes, em pastas separadas, com `build/build_host.sh` |
-| 3.7.6 + SGSR 2, debug | `0393f6757eb704172a5be49f534247103bda9098303402b957cc654c62cee979` | 12 033 680 | COMPROVADO_BUILD |
+| **3.7.6 + SGSR 2, release** (`nplus-3.7.6-2026-12-09.2`) | **`fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1`** | 3 038 744 | COMPROVADO_BUILD. Reproduzido duas vezes, em pastas separadas: árvore de trabalho e `build/build_host.sh` a partir do ZIP |
+| 3.7.6 + SGSR 2, debug (`.2`) | `1313e1c264390b2e21edce3be360ab60f794a864855c376ec84cd4434d4b4f23` | 12 043 616 | COMPROVADO_BUILD |
+| 3.7.6 + SGSR 2, release, revisão anterior (`.1`, menu só em inglês) | `8f68d03d22c9285c552e3f83f83f8c34fae2f48fabaa30437e6e8a0f6d5a4751` | 3 035 512 | COMPROVADO_BUILD; substituído pelo `.2` |
 | `game_profile.h` (pristino e SGSR 2) | `44f87aee257569aabde9cb40d35024b083148b8e7ae7619cfc73af5682089bf1`, igual ao `profile_h` do template oficial | COMPROVADO_BUILD |
 | Linha de perfil embutida | `DM_ANDROID_SGSR2 "fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61"` | COMPROVADO_BUILD |
 | Motor oficial `8f0edb7e…` | Não reproduzível: foi compilado de fontes "new-native" ausentes do ZIP (clang 19.0.1 +pgo/+bolt/+lto do NDK r28c). O mesmo vale para o `classes.dex` oficial, que traz `PackImportActivity`, uma classe ausente das fontes Java publicadas. | BLOQUEADO |
 
 Patches:
-- `patches/nplus-3.7.6-sgsr2.patch`: `1200c31403730086642d9bc579c08cfde25c74c5d1a2e16345372833abc2ae7e`;
+- `patches/nplus-3.7.6-sgsr2.patch`: `59141c35cb14da3273d16c459d5bcb5902dfcf5897426ac0ec06c42a0e12e6ee`;
 - `patches/nplus-3.7.0-sgsr2.patch`: `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`.
 
 ## 3. Testes
@@ -39,7 +40,8 @@ Patches:
 | Mesmo harness contra a árvore 3.7.0 | 63 ok, 0 erros | COMPROVADO_BUILD |
 | `tests/test_apk_tool.py` (8 testes, APKs sintéticos feitos pelo `mkapk.py` do N+) | OK. Cobre: assinatura preservada, versionCode +1/+2, só o motor muda, recusa de chave errada, de motor de origem desconhecido, de motor sem SGSR 2 e de outro jogo, e detecção de APK adulterado. | COMPROVADO_BUILD |
 | `apksigner verify` (build-tools 36) nos APKs gerados pela ferramenta | "Verifies", v2 true, mesmo certificado (SHA-256) do original | COMPROVADO_BUILD |
-| `javac` + `d8` do menu Java 3.7.6 com a seção SGSR 2 | Compila (min-api 29, android-36) | COMPROVADO_BUILD |
+| `tests/test_menu_lang.py`: a regra de idioma do menu (`sg_lang_pt`), compilada a partir do próprio patch | 19 casos iguais à regra de `GameMenuTheme.portuguese()` do N+ 3.7.6 (escolha do menu primeiro, depois idioma `pt` ou país `BR`) | COMPROVADO_BUILD |
+| `javac` + `d8` do menu Java 3.7.6 com a seção SGSR 2 | Compila (min-api 29, android-36); `classes.dex` `eb6c452f…` (não instalado) | COMPROVADO_BUILD |
 | Script Termux contra um `adb` simulado | `estado`, `diag-ligar`/`diag-desligar` (idempotente), `restaurar-env` (volta ao original com hash conferido), `log`, `copiar-apk` | COMPROVADO_BUILD (simulado) |
 
 ## 4. O que o patch faz (COMPROVADO_CODIGO)
@@ -64,6 +66,7 @@ Patches:
 
 **Menu (`graphics_android.c`):**
 - página "SGSR 2 (temporal upscaler)" com SGSR 2 ligado/desligado, nitidez RCAS, jitter, visualização de diagnóstico e situação;
+- textos em português quando o menu do N+ está em português: o motor lê a escolha do menu (`shared_prefs/nx2_menu_ui.xml`) e, sem ela, o idioma do sistema (`persist.sys.locale`), como o `GameMenuTheme.portuguese()` faz. Assim os textos saem em PT-BR sem trocar o `classes.dex`. Os nomes de seção continuam em inglês porque o menu Java agrupa por eles;
 - salva em `graphics.settings` (`sgsr2=`, `sgsr2_sharp=`, `sgsr2_jitter=`, `sgsr2_debug=`);
 - aplica na hora por `vk_sgsr2_set`;
 - é independente do LSFG (`vk_fg_set`) e do filtro de apresentação.

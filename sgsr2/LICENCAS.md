@@ -20,7 +20,7 @@ a conclusão sobre a obra combinada é INFERIDO a partir do aviso do próprio N+
 
 ## 2. Arquivos do patch `patches/nplus-3.7.6-sgsr2.patch`
 
-sha256 `1200c31403730086642d9bc579c08cfde25c74c5d1a2e16345372833abc2ae7e`, 17 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
+sha256 `59141c35cb14da3273d16c459d5bcb5902dfcf5897426ac0ec06c42a0e12e6ee`, 17 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
 
 | Arquivo (`nxnative/dm/…`) | Tipo | Origem | Licença resultante | Mudança |
 |---|---|---|---|---|
@@ -33,7 +33,7 @@ sha256 `1200c31403730086642d9bc579c08cfde25c74c5d1a2e16345372833abc2ae7e`, 17 ar
 | `android/gfx_vk_sgsr2_frame.h`, `android/gfx_vk_sgsr2_frame.c` | novos | escritos neste projeto | MIT | `vk_sgsr2_frame_inputs_t`, imagens persistentes, histórico ping-pong, barreiras, timestamps, `vk_sgsr2_clip_to_prev`. |
 | `android/gfx_vk_exec_sgsr2.inc` | novo | escrito neste projeto | MIT | Gancho no replay: escolha das entradas, câmera, cortes, jitter, identidade Vulkan (`sg_ident`), blit no alvo do jogo. |
 | `android/gfx_vk.h`, `android/gfx_vk_exec.c` | alterados | N+ 3.7.6 | MIT | Declarações e três pontos de gancho: `#include` do `.inc`, jitter no viewport (`set_dynamic`), `sg_try_upscale`/`sg_note_draw` em `prepare_draw`. |
-| `android/graphics_android.c` | alterado | N+ 3.7.6 | MIT | Seção "SGSR 2 (temporal upscaler)" no menu nativo e as chaves em `graphics.settings`. |
+| `android/graphics_android.c` | alterado | N+ 3.7.6 | MIT | Seção "SGSR 2 (temporal upscaler)" no menu nativo, textos PT-BR conforme o idioma do menu, e as chaves em `graphics.settings`. |
 | `android/java/org/nx2a/MenuSections.java`, `GameMenu.java` | alterados | N+ 3.7.6 | MIT | Seção no painel Java e textos PT-BR. **Opcional**: a entrega padrão não troca o `classes.dex` (seção 5). |
 | `android/tools/android_profile.py` | alterado | N+ 3.7.6 | MIT | Lê a coluna `sgsr2` do perfil do jogo. |
 | `games/01006C300E9F0000/android.tsv` | alterado | N+ 3.7.6 | MIT | Linha `sgsr2 fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61` (vira `DM_ANDROID_SGSR2`). Só chaves de shader e offsets medidos, nenhum dado do jogo. |
@@ -49,6 +49,7 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
 | `device/dqxi_sgsr2.sh` | escrito neste projeto | MIT | Script do Termux. |
 | `build/build_host.sh`, `build/safe_extract.py` | escritos neste projeto | MIT | Montagem reprodutível. |
 | `tests/test_apk_tool.py` | escrito neste projeto | MIT | APKs sintéticos feitos por `mkapk.py`; nenhum APK real. |
+| `tests/test_menu_lang.py` | escrito neste projeto | MIT | Compila `sg_lang_pt` tirada do patch. |
 | `device/nplus_apk/apksign.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `9623e827c35cd1a6e2da3ffbc3f8018fd4f187df2aed716933d9b505d837584d` |
 | `device/nplus_apk/apkupdate.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `b08f8a9f0c7dfa613e7a58b71adf925c7a1bd3df81a126d59038320b419c7cd6` |
 | `device/nplus_apk/mkapk.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `7ecd4572236d3b821d9aab19b194eea1bb53f1fdc685955df3411ef7341d3675` |
@@ -60,7 +61,7 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
   `libdmhost.so` com SGSR 2 é, como o oficial, **obra combinada sob GPL-3.0-or-later** (`lsfg/LICENSE.md` do N+). MIT e BSD-3-Clause são
   compatíveis com a GPL-3.0; nada aqui muda essa situação.
 - Quem distribuir o binário tem de oferecer o código correspondente: o ZIP público do N+ 3.7.6 mais o patch desta pasta, com
-  `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `8f68d03d22c9285c552e3f83f83f8c34fae2f48fabaa30437e6e8a0f6d5a4751` na
+  `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1` na
   montagem release testada).
 - Este repositório **não distribui** o binário: nenhum `.so`, APK, ZIP de release, `Lossless.dll`, chave, `prod.keys`, firmware, jogo ou save
   entra no Git. O `.so` fica só no aparelho e na pasta privada do Drive do dono.
