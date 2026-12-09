@@ -13,32 +13,98 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, '..', 'device', 'dqxi_sgsr2.sh')
+DEVICE = os.path.abspath(os.path.join(HERE, '..', 'device'))
+SCRIPT = os.path.join(DEVICE, 'dqxi_sgsr2.sh')
 PKG = 'org.nx2a.dragonquestxide.mobile.test'
 
 FAKE_ADB = r'''#!/usr/bin/env python3
-import os, shutil, subprocess, sys
+import importlib.util, os, re, shutil, subprocess, sys
 F = os.environ['FAKE_ROOT']
-def rw(s): return s.replace('/sdcard/', F + '/sdcard/').replace('/sys/', F + '/sys/')
+def rw(s): return re.sub(r'(?<![\w./-])/(sdcard|sys|data)/', lambda m: F + m.group(0), s)   # absolute phone paths only
+def log(x):
+    with open(F + '/adb.log', 'a') as f: f.write(x + '\n')
 a = sys.argv[1:]
+log(' '.join(a))
 if a[:2] == ['devices', '-l']:
-    print('List of devices attached'); print('emu-1 device product:e3q model:SM_S928B device:e3q transport_id:1'); sys.exit(0)
-if a and a[0] == '-s': a = a[2:]
-if a[0] == 'shell':
-    env = dict(os.environ, PATH=F + '/devbin:' + os.environ['PATH'])
-    sys.exit(subprocess.call(['bash', '-c', rw(a[1])], env=env))
-if a[0] == 'pull': shutil.copy(rw(a[1]), a[2]); sys.exit(0)
+    print('List of devices attached')
+    p = F + '/devices.txt'
+    sys.stdout.write(open(p).read() if os.path.exists(p) else 'emu-1 device product:e3q model:SM_S928B device:e3q transport_id:1\n')
+    sys.exit(0)
+serial = ''
+if a and a[0] == '-s': serial, a = a[1], a[2:]
+env = dict(os.environ, PATH=F + '/devbin:' + os.environ['PATH'], FAKE_SERIAL=serial)
+if a[0] in ('shell', 'exec-out'):
+    sys.exit(subprocess.call(['bash', '-c', rw(' '.join(a[1:]))], env=env))
+if a[0] == 'pull':
+    shutil.copy(rw(a[1]), a[2])
+    if os.path.exists(F + '/corrupt_pull'):
+        with open(a[2], 'r+b') as f: f.seek(100); b = f.read(1); f.seek(100); f.write(bytes([b[0] ^ 1]))
+    sys.exit(0)
 if a[0] == 'push': shutil.copy(a[1], rw(a[2])); sys.exit(0)
+if a[0] == 'uninstall': open(F + '/UNINSTALLED', 'w').close(); sys.exit(0)
+if a[0] == 'logcat':
+    print('12-09 20:00:00.000  4242  4250 I dmhost  : [vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)'); sys.exit(0)
+if a[0] == 'install':
+    if a[1:2] != ['-r'] or len(a) != 3:
+        print('Failure [the kit must use install -r APK only]'); sys.exit(1)
+    spec = importlib.util.spec_from_file_location('tool', os.environ['FAKE_DEVICE_DIR'] + '/dqxi_sgsr2_apk.py')
+    tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
+    inst = F + '/data/app/pkg/base.apk'
+    try:
+        new_signer = tool.verify_v2(a[2])[0]
+    except tool.Refused:
+        print('Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES]'); sys.exit(1)
+    if new_signer != tool.verify_v2(inst)[0]:
+        print('Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]'); sys.exit(1)
+    import zipfile
+    vc = lambda f: tool.ax.summary(zipfile.ZipFile(f).read('AndroidManifest.xml'))['version_code']
+    if vc(a[2]) < vc(inst):
+        print('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]'); sys.exit(1)
+    shutil.copy(a[2], inst)
+    print('Performing Streamed Install'); print('Success'); sys.exit(0)
+sys.exit(1)
+'''
+DEV_PY = r'''#!/usr/bin/env python3
+# stand-ins for the phone's pm, dumpsys, run-as, getprop and ps (the installed APK is FAKE_ROOT/data/app/pkg/base.apk)
+import importlib.util, os, subprocess, sys, zipfile
+F = os.environ['FAKE_ROOT']
+PKG = 'org.nx2a.dragonquestxide.mobile.test'
+me = os.path.basename(sys.argv[0]); a = sys.argv[1:]
+inst = F + '/data/app/pkg/base.apk'
+def summary():
+    spec = importlib.util.spec_from_file_location('ax', os.environ['FAKE_DEVICE_DIR'] + '/axml_edit.py')
+    ax = importlib.util.module_from_spec(spec); spec.loader.exec_module(ax)
+    return ax.summary(zipfile.ZipFile(inst).read('AndroidManifest.xml'))
+if me == 'pm':
+    if a[:2] == ['path', PKG] and os.path.exists(inst): print('package:/data/app/pkg/base.apk'); sys.exit(0)
+    sys.exit(1)
+if me == 'dumpsys':
+    if a[:1] == ['battery']: print('  level: 80'); print('  temperature: 334')
+    elif a[:1] == ['thermalservice']: print('Thermal Status: 1')
+    elif a[:1] == ['meminfo']: print('        TOTAL PSS:  2100000            TOTAL RSS:  2300000')
+    elif a[:2] == ['package', PKG] and os.path.exists(inst):
+        s = summary()
+        print('Packages:'); print('  Package [%s] (1a2b3c):' % PKG)
+        print('    versionCode=%d minSdk=29 targetSdk=36' % s['version_code']); print('    versionName=%s' % s['version_name'])
+        print('    pkgFlags=[ HAS_CODE %sALLOW_CLEAR_USER_DATA ]' % ('DEBUGGABLE ' if s['debuggable'] else ''))
+    sys.exit(0)
+if me == 'run-as':
+    if not a or a[0] != PKG or not summary()['debuggable']:
+        print('run-as: package not debuggable: %s' % (a[0] if a else ''), file=sys.stderr); sys.exit(1)
+    os.chdir(F + '/data/data/' + PKG)
+    sys.exit(subprocess.call(a[1:]))
+if me == 'getprop':
+    serials = dict(l.split() for l in open(F + '/serials.txt')) if os.path.exists(F + '/serials.txt') else {}
+    v = {'ro.product.cpu.abi': os.environ.get('FAKE_ABI', 'arm64-v8a'), 'ro.serialno': serials.get(os.environ.get('FAKE_SERIAL', ''), 'R5CX0001'),
+         'ro.product.model': 'SM-S928B', 'ro.build.version.release': '15', 'ro.build.version.sdk': '35', 'ro.soc.model': 'SM8650',
+         'ro.hardware.egl': 'adreno', 'ro.hardware.vulkan': 'adreno'}
+    print(v.get(a[0], '') if a else ''); sys.exit(0)
+if me == 'ps':
+    if os.path.exists(F + '/game_open'): print(PKG)
+    sys.exit(0)
 sys.exit(1)
 '''
 PIDOF = '#!/bin/bash\n[[ -f "$FAKE_ROOT/game_open" ]] && echo 4242 || exit 1\n'
-DUMPSYS = r'''#!/bin/bash
-case "$1" in
-  battery) echo '  level: 80'; echo '  temperature: 334';;
-  thermalservice) echo 'Thermal Status: 1';;
-  meminfo) echo '        TOTAL PSS:  2100000            TOTAL RSS:  2300000';;
-esac
-'''
 ROUND = [
     '[dm] [pace] 58.9 fps (itv 1v=560 2v=38 3v+=2), work p50=14.1/p90=15.9/p95=16.4 ms, GPU=13.2 ms, late=0/64, fg=off, thermal=0.30',
     "[dm] main: dynamic resolution budgets 16.500 15.000 17.500 14.000 ms (the game's 33.000 30.000 35.000 28.000; preference 100, 60 fps target)",
@@ -85,7 +151,8 @@ class TermuxKit(unittest.TestCase):
         devbin = os.path.join(self.root, 'devbin')
         os.makedirs(devbin)
         write_exec(os.path.join(devbin, 'pidof'), PIDOF)
-        write_exec(os.path.join(devbin, 'dumpsys'), DUMPSYS)
+        for name in ('pm', 'dumpsys', 'run-as', 'getprop', 'ps'):
+            write_exec(os.path.join(devbin, name), DEV_PY)
         self.bin = os.path.join(self.tmp, 'bin')
         os.makedirs(self.bin)
         write_exec(os.path.join(self.bin, 'adb'), FAKE_ADB)
@@ -96,9 +163,10 @@ class TermuxKit(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_kit(self, *args, ok=True):
-        env = dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1')
-        r = subprocess.run(['bash', SCRIPT, *args], capture_output=True, text=True, env=env, timeout=120)
+    def run_kit(self, *args, ok=True, extra_env=None, stdin=''):
+        env = dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1',
+                   FAKE_DEVICE_DIR=DEVICE, **(extra_env or {}))
+        r = subprocess.run(['bash', SCRIPT, *args], capture_output=True, text=True, env=env, timeout=300, input=stdin)
         if ok:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r
@@ -160,9 +228,205 @@ class TermuxKit(unittest.TestCase):
     def test_estado_lists_new_keys(self):
         r = self.run_kit('relogio-antigo')
         r = subprocess.run(['bash', SCRIPT], capture_output=True, text=True,
-                           env=dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH']))
+                           env=dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH'], FAKE_DEVICE_DIR=DEVICE))
         self.assertIn('bench <rótulo>', r.stdout)
         self.assertIn('relogio-antigo', r.stdout)
+
+
+# ======================================================================================================================
+# identidade / copiar-apk / preparar-diag / instalar / depuracao / backup-dados / logcat / restaurar / motor, against the fake phone:
+# a synthetic signed port (tests/axml_fixtures.py) is "installed" at FAKE_ROOT/data/app/pkg/base.apk; the fake adb install checks
+# the signature and the version code like Android does; run-as works only when the installed manifest is debuggable.
+# ======================================================================================================================
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import sys  # noqa: E402
+import zipfile  # noqa: E402
+sys.path.insert(0, HERE)
+import axml_fixtures as fx  # noqa: E402
+
+SGSR2_HOST = fx.fake_elf_build_id('efbf398a1c13ff7e', b'[vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)', b' fs=bf89a9ea913b4025 view=...')
+ORIGINAL_HOST = fx.fake_elf_build_id('830f73b18bbc8b75', b'original engine')
+
+
+def sha(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+class InstallFlow(unittest.TestCase):
+    setUp_base = TermuxKit.setUp
+    tearDown = TermuxKit.tearDown
+    run_kit = TermuxKit.run_kit
+
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = tempfile.mkdtemp()
+        cls.key, cls.other = fx.new_key(), fx.new_key()
+        cls.key_path = os.path.join(cls.keys, 'signing-key.json')
+        with open(cls.key_path, 'w') as f:
+            json.dump(cls.key, f)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.keys, ignore_errors=True)
+
+    def setUp(self):
+        self.setUp_base()
+        self.app = os.path.join(self.root, 'data', 'app', 'pkg')
+        os.makedirs(self.app)
+        self.installed = os.path.join(self.app, 'base.apk')
+        fx.make_apk(self.installed, fx.manifest(fx.tree(fx.app_attrs(False))), self.key, ORIGINAL_HOST)
+        self.private = os.path.join(self.root, 'data', 'data', PKG)
+        os.makedirs(os.path.join(self.private, 'files', 'save'))
+        os.makedirs(os.path.join(self.private, 'cache'))
+        with open(os.path.join(self.private, 'files', 'save', 'slot0.sav'), 'wb') as f:
+            f.write(b'pretend save data ' * 50)
+        with open(os.path.join(self.private, 'cache', 'big.bin'), 'wb') as f:
+            f.write(b'cache')
+        self.host = os.path.join(self.tmp, 'libdmhost.so')
+        with open(self.host, 'wb') as f:
+            f.write(SGSR2_HOST)
+        self.work = os.path.join(self.home, 'dqxi-sgsr2')
+        self.env = {'DQXI_CONFIRMAR': 'sim', 'DQXI_ALLOW_UNKNOWN_SOURCE': '1'}
+
+    def kit(self, *args, ok=True, **kw):
+        return self.run_kit(*args, ok=ok, extra_env={**self.env, **kw.pop('env', {})}, **kw)
+
+    def adb_log(self):
+        p = os.path.join(self.root, 'adb.log')
+        return read(p).splitlines() if os.path.exists(p) else []
+
+    def save_sha(self):
+        return sha(os.path.join(self.private, 'files', 'save', 'slot0.sav'))
+
+    def prepare_diag(self):
+        self.kit('copiar-apk')
+        self.kit('preparar-diag', self.key_path, self.host)
+        out = [d for d in os.listdir(self.work) if d.startswith('out-')]
+        self.assertEqual(len(out), 1)
+        return os.path.join(self.work, out[0])
+
+    def test_full_cycle_install_debug_backup_restore(self):
+        save0, base_sha = self.save_sha(), sha(self.installed)
+        r = self.kit('identidade')
+        self.assertIn('Title ID:     01006C300E9F0000', r.stdout)
+        self.assertIn('manifesto=false  Android=não', r.stdout)
+        self.assertIn('ABI arm64-v8a', r.stdout)
+        out = self.prepare_diag()
+        self.assertEqual(sorted(os.listdir(out)), ['dqxi-restore.apk', 'dqxi-sgsr2-debuggable.apk', 'receipt.json'])
+        diag = os.path.join(out, 'dqxi-sgsr2-debuggable.apk')
+        r = self.kit('instalar', diag)
+        self.assertIn('versionCode 262145 -> 262146', r.stdout)
+        self.assertIn('RESULTADO: run-as funciona.', r.stdout)
+        self.assertIn('debuggable no Android: sim', r.stdout)
+        self.assertEqual(sha(self.installed), sha(diag))
+        reports = os.listdir(os.path.join(self.work, 'relatorios'))
+        self.assertTrue(any(x.startswith('instalacao-') for x in reports))
+        self.assertTrue(any(x.startswith('depuracao-') for x in reports))
+        r = self.kit('backup-dados')
+        tars = [x for x in os.listdir(os.path.join(self.work, 'backup')) if x.endswith('.tar')]
+        self.assertEqual(len(tars), 1)
+        with open(os.path.join(self.work, 'backup', tars[0] + '.lista.txt')) as f:
+            names = f.read().split()
+        self.assertIn('./files/save/slot0.sav', names)
+        self.assertFalse(any('cache/big.bin' in n for n in names))
+        self.kit('logcat')
+        self.assertTrue(any(x.startswith('logcat-') for x in os.listdir(os.path.join(self.work, 'logs'))))
+        r = self.kit('restaurar')
+        self.assertIn('versionCode 262146 -> 262147; motor original; debuggable true -> false', r.stdout)
+        self.assertEqual(sha(self.installed), sha(os.path.join(out, 'dqxi-restore.apk')))
+        r = self.kit('depuracao')
+        self.assertIn('RESULTADO: run-as NÃO funciona', r.stdout)
+        r = self.kit('backup-dados', ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        # never uninstalled, always "install -r", saves untouched, the copy of the original port kept
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'UNINSTALLED')))
+        installs = [ln for ln in self.adb_log() if ' install' in ' ' + ln]
+        self.assertEqual(len(installs), 2)
+        self.assertTrue(all(ln.split()[2:4] == ['install', '-r'] for ln in installs), installs)
+        self.assertEqual(self.save_sha(), save0)
+        self.assertEqual(sha(os.path.join(self.work, 'apk', 'base-262145.apk')), base_sha)
+
+    def test_refusals_change_nothing(self):
+        out = self.prepare_diag()
+        diag = os.path.join(out, 'dqxi-sgsr2-debuggable.apk')
+        before = sha(self.installed)
+        # the game is open
+        open(os.path.join(self.root, 'game_open'), 'w').close()
+        r = self.kit('instalar', diag, ok=False)
+        self.assertIn('o jogo está aberto', r.stderr)
+        os.remove(os.path.join(self.root, 'game_open'))
+        # no confirmation typed
+        r = self.run_kit('instalar', diag, ok=False, extra_env={'DQXI_ALLOW_UNKNOWN_SOURCE': '1'}, stdin='\n')
+        self.assertIn('cancelado', r.stderr)
+        # another signer
+        other = os.path.join(self.tmp, 'other.apk')
+        fx.make_apk(other, fx.manifest(fx.tree(fx.app_attrs(True), version_code=262150)), self.other, SGSR2_HOST)
+        r = self.kit('instalar', other, ok=False)
+        self.assertIn('recusado na verificação', r.stderr)
+        # the restore command with a non-original engine
+        r = self.kit('restaurar', diag, ok=False)
+        self.assertIn('não tem o motor original', r.stderr)
+        self.assertEqual(sha(self.installed), before)
+        # going back to a lower versionCode after the diagnostic APK
+        self.kit('instalar', diag)
+        r = self.kit('instalar', os.path.join(self.work, 'apk', 'base-262145.apk'), ok=False)
+        self.assertIn('recusado na verificação', r.stderr)
+        self.assertEqual(sha(self.installed), sha(diag))
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'UNINSTALLED')))
+
+    def test_device_checks(self):
+        devices = os.path.join(self.root, 'devices.txt')
+        with open(devices, 'w') as f:
+            f.write('emu-1 device product:e3q model:SM_S928B device:e3q transport_id:1\n'
+                    'emu-2 device product:x model:Pixel_8 device:x transport_id:2\n')
+        with open(os.path.join(self.root, 'serials.txt'), 'w') as f:
+            f.write('emu-1 R5CX0001\nemu-2 PIXEL0002\n')
+        r = self.kit('identidade', ok=False)
+        self.assertIn('2 aparelhos diferentes', r.stderr)
+        with open(devices, 'w') as f:   # the same phone twice (localhost and mDNS)
+            f.write('localhost:40001 device product:e3q model:SM_S928B device:e3q transport_id:1\n'
+                    'adb-R5CX0001-abc._adb-tls-connect._tcp device product:e3q model:SM_S928B device:e3q transport_id:2\n')
+        with open(os.path.join(self.root, 'serials.txt'), 'w') as f:
+            f.write('localhost:40001 R5CX0001\nadb-R5CX0001-abc._adb-tls-connect._tcp R5CX0001\n')
+        self.kit('identidade')
+        with open(devices, 'w') as f:
+            f.write('emu-2 device product:x model:Pixel_8 device:x transport_id:2\n')
+        r = self.kit('identidade', ok=False)
+        self.assertIn('não é o SM_S928B', r.stderr)
+        with open(devices, 'w') as f:
+            f.write('emu-1 unauthorized transport_id:1\n')
+        r = self.kit('identidade', ok=False)
+        self.assertIn('autorize a depuração', r.stderr)
+        os.remove(devices)
+        r = self.kit('identidade', ok=False, env={'FAKE_ABI': 'armeabi-v7a'})
+        self.assertIn('só para arm64-v8a', r.stderr)
+        open(os.path.join(self.root, 'corrupt_pull'), 'w').close()
+        r = self.kit('copiar-apk', ok=False)
+        self.assertIn('não confere com o aparelho', r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.work, 'apk', 'base-262145.apk')))
+
+    def test_motor_import(self):
+        def artifact(name, extra=None, bad_hash=False):
+            files = {'libdmhost.so': SGSR2_HOST, 'engine-receipt.json': json.dumps({'commit': 'c' * 40, 'problems': []}).encode(),
+                     'LEIA-ME.txt': b'leia\n'}
+            sums = ''.join('%s  %s\n' % (hashlib.sha256(b).hexdigest(), n) for n, b in sorted(files.items()))
+            if bad_hash:
+                sums = sums.replace(hashlib.sha256(SGSR2_HOST).hexdigest(), '0' * 64)
+            files['SHA256SUMS.txt'] = sums.encode()
+            if extra:
+                files[extra] = b'x'
+            z = os.path.join(self.tmp, name)
+            with zipfile.ZipFile(z, 'w') as zf:
+                for n, b in files.items():
+                    zf.writestr(n, b)
+            return z
+        r = self.kit('motor', artifact('ok.zip'))
+        self.assertIn('build ID efbf398a1c13ff7e', r.stdout)
+        self.assertIn(hashlib.sha256(SGSR2_HOST).hexdigest(), read(os.path.join(self.work, 'known-hosts.txt')))
+        self.assertNotEqual(self.kit('motor', artifact('extra.zip', extra='base.apk'), ok=False).returncode, 0)
+        self.assertNotEqual(self.kit('motor', artifact('hash.zip', bad_hash=True), ok=False).returncode, 0)
 
 
 if __name__ == '__main__':

@@ -48,10 +48,12 @@ libdmhost.so       o motor otimizado (mesmo código do release, compilado com -g
 engine-receipt.json hashes, build IDs, versão do N+, patch, NDK e as verificações feitas
 SHA256SUMS.txt     confira com:  sha256sum -c SHA256SUMS.txt
 
-No Termux (o kit sgsr2/device/dqxi_sgsr2.sh faz isto por você):
-  mkdir -p ~/dqxi/motor && unzip -o ~/storage/downloads/dqxi-sgsr2-engine-*.zip -d ~/dqxi/motor
-  cd ~/dqxi/motor && sha256sum -c SHA256SUMS.txt
-  python3 ~/dqxi/kit/dqxi_sgsr2_apk.py check-host --host ~/dqxi/motor/libdmhost.so
+No Termux, com o kit em ~/dqxi-kit (git clone -b dqxi/sgsr2-debuggable do fork N-Plus-Recomp-DQXI-SGSR2):
+  bash ~/dqxi-kit/sgsr2/device/dqxi_sgsr2.sh motor ~/storage/downloads/dqxi-sgsr2-engine-{commit}.zip
+O kit extrai só estes arquivos para ~/dqxi-sgsr2/motor/<data>, roda o sha256sum -c, confere os marcadores do SGSR 2
+e do perfil do DQXI e se este recibo não tem problemas. À mão, o equivalente é:
+  sha256sum -c SHA256SUMS.txt
+  python3 -I ~/dqxi-kit/sgsr2/device/dqxi_sgsr2_apk.py check-host --host libdmhost.so
 
 Os símbolos (libdmhost.so.debug) estão no outro artefato, "dqxi-sgsr2-symbols-...": servem só para o LLDB / ndk-stack
 no PC (ou nesta sessão de nuvem); não vão para o celular e não deixam o jogo mais lento.
