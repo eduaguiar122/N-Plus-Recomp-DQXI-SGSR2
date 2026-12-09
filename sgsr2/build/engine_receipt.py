@@ -6,6 +6,7 @@
 Reads WORK/out-<v>-release/libdmhost.so (reference) and WORK/out-<v>-release-symbols/{libdmhost.so,libdmhost.so.debug}, and writes:
     DIR/engine/   libdmhost.so (the stripped library of the symbols build: the one to install), engine-receipt.json, SHA256SUMS.txt, LEIA-ME.txt
     DIR/symbols/  libdmhost.so.debug (same build ID; never goes to the phone), engine-receipt.json, SHA256SUMS.txt
+    both:         LICENSE-*.txt/.md, the licence texts of the combined work (GPL-3.0-or-later, MIT, BSD-3-Clause)
 Fails (exit 1) when: the engine lacks the SGSR 2 / DQXI profile markers, the profile header is not the official one, the .debug file does not
 pair with the library, or a code difference between the reference and the symbols build is not one of the harmless kinds.
 The receipt holds hashes, build IDs and versions only.
@@ -26,6 +27,25 @@ EXPECTED = {'3.7.6': {'release': '3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b
                       'symbols_lib': 'c7ffe0714d739e88a2ba6ea08bf9b0522987e233de0fcb24b1fd0672c5f08105',
                       'symbols_debug': '0f4c56a8262b17180c964745846613459394091be9d82b0d5489a228b253c93c'}}
 HOOK_REV = 'nplus-3.7.6-2026-12-09.3'
+# the library is a combined work (GPL-3.0-or-later, see sgsr2/LICENCAS.md section 4): every artifact carries these texts, taken from the
+# extracted N+ tree the build used (the BSD-3 one is created by the patch), plus the AMD MIT notice kept in the RCAS shader header
+LICENSE_FILES = (('LICENSE-GPL-3.0.txt', 'dm/android/lsfg/COPYING'), ('LICENSE-lsfg.md', 'dm/android/lsfg/LICENSE.md'),
+                 ('LICENSE-nxnative-MIT.txt', 'LICENSE'), ('LICENSE-sgsr2-BSD-3-Clause.txt', 'dm/LICENSE.sgsr2.txt'))
+RCAS_SHADER = 'dm/android/shaders/sgsr2_rcas.comp'
+
+
+def license_texts(nxnative):
+    """{artifact name: bytes} for the licence texts; raises when one is missing (an artifact without them is not published)."""
+    out = {}
+    for name, rel in LICENSE_FILES:
+        out[name] = (nxnative / rel).read_bytes()
+    lines = (nxnative / RCAS_SHADER).read_text(encoding='utf-8').splitlines()
+    start = next(i for i, ln in enumerate(lines) if 'Copyright (c) 2021 Advanced Micro Devices' in ln)
+    end = next(i for i in range(start, len(lines)) if 'DEALINGS IN THE SOFTWARE' in lines[i])
+    out['LICENSE-rcas-AMD-MIT.txt'] = ('RCAS (sgsr2_rcas.comp), after FsrRcasF of AMD FidelityFX Super Resolution 1.0:\n\n'
+                                       + '\n'.join(ln[3:] if ln.startswith('// ') else ln.lstrip('/') for ln in lines[start:end + 1])
+                                       + '\n').encode('utf-8')
+    return out
 
 
 def load(path, name):
@@ -58,6 +78,12 @@ e do perfil do DQXI e se este recibo não tem problemas. À mão, o equivalente 
 Os símbolos (libdmhost.so.debug) estão no outro artefato, "dqxi-sgsr2-symbols-...": servem só para o LLDB / ndk-stack
 no PC (ou nesta sessão de nuvem); não vão para o celular e não deixam o jogo mais lento.
 Este artefato não tem APK, chave, ROM, save nem arquivo do jogo.
+
+Licença: como o motor oficial, este libdmhost.so inclui o LSFG do N+ e por isso é obra combinada sob GPL-3.0-or-later
+(LICENSE-GPL-3.0.txt, LICENSE-lsfg.md); o resto é MIT (LICENSE-nxnative-MIT.txt, LICENSE-rcas-AMD-MIT.txt) e BSD-3-Clause
+(LICENSE-sgsr2-BSD-3-Clause.txt). Código-fonte correspondente: o ZIP oficial do N+ Recomp {version} (sha256 {zip_sha})
+mais sgsr2/patches/nplus-{version}-sgsr2.patch do commit {commit} do repositório público eduaguiar122/N-Plus-Recomp-DQXI-SGSR2;
+monta-se com  bash sgsr2/build/build_host.sh {version} --symbols  (o recibo traz os hashes esperados).
 """
 
 
@@ -124,11 +150,20 @@ def main(argv=None):
         d.mkdir(parents=True)
     shutil.copy2(lib, eng / 'libdmhost.so')
     shutil.copy2(dbg, sym / 'libdmhost.so.debug')
+    try:
+        licenses = license_texts(work / ('src-%s' % a.version) / 'N-Plus-Recomp' / 'nxnative')
+    except (OSError, StopIteration) as e:
+        licenses = {}
+        problems.append('licence texts missing from the build tree (%s)' % e)
+    for d in (eng, sym):
+        for name, blob in licenses.items():
+            (d / name).write_bytes(blob)
     text = json.dumps(receipt, indent=1, sort_keys=True) + '\n'
     for d in (eng, sym):
         (d / 'engine-receipt.json').write_text(text, encoding='utf-8')
     (eng / 'LEIA-ME.txt').write_text(LEIA_ME.format(version=a.version, rev=HOOK_REV, commit=a.commit, lib_sha=got['symbols_lib'],
-                                                    build_id=receipt['engine']['build_id']), encoding='utf-8')
+                                                    build_id=receipt['engine']['build_id'], zip_sha=ZIP_SHA.get(a.version)),
+                                     encoding='utf-8')
     for d in (eng, sym):
         lines = ['%s  %s\n' % (sha256(f), f.name) for f in sorted(d.iterdir()) if f.name != 'SHA256SUMS.txt']
         (d / 'SHA256SUMS.txt').write_text(''.join(lines), encoding='ascii')

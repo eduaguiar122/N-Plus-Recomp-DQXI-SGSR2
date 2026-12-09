@@ -410,7 +410,7 @@ class InstallFlow(unittest.TestCase):
     def test_motor_import(self):
         def artifact(name, extra=None, bad_hash=False):
             files = {'libdmhost.so': SGSR2_HOST, 'engine-receipt.json': json.dumps({'commit': 'c' * 40, 'problems': []}).encode(),
-                     'LEIA-ME.txt': b'leia\n'}
+                     'LEIA-ME.txt': b'leia\n', 'LICENSE-GPL-3.0.txt': b'gpl\n'}
             sums = ''.join('%s  %s\n' % (hashlib.sha256(b).hexdigest(), n) for n, b in sorted(files.items()))
             if bad_hash:
                 sums = sums.replace(hashlib.sha256(SGSR2_HOST).hexdigest(), '0' * 64)
@@ -425,7 +425,10 @@ class InstallFlow(unittest.TestCase):
         r = self.kit('motor', artifact('ok.zip'))
         self.assertIn('build ID efbf398a1c13ff7e', r.stdout)
         self.assertIn(hashlib.sha256(SGSR2_HOST).hexdigest(), read(os.path.join(self.work, 'known-hosts.txt')))
+        imported = sorted(os.listdir(os.path.join(self.work, 'motor')))[-1]
+        self.assertEqual(read(os.path.join(self.work, 'motor', imported, 'LICENSE-GPL-3.0.txt')), 'gpl\n')
         self.assertNotEqual(self.kit('motor', artifact('extra.zip', extra='base.apk'), ok=False).returncode, 0)
+        self.assertNotEqual(self.kit('motor', artifact('lic.zip', extra='LICENSE-../x.txt'), ok=False).returncode, 0)
         self.assertNotEqual(self.kit('motor', artifact('hash.zip', bad_hash=True), ok=False).returncode, 0)
 
 

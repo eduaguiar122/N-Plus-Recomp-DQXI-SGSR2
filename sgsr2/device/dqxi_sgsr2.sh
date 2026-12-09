@@ -197,17 +197,18 @@ cmd_copiar_apk() {
   echo "motor: $(jget "$dst.inspect.json" host_sha256) ($(host_label "$(jget "$dst.inspect.json" host_sha256)")), debuggable=$(jget "$dst.inspect.json" debuggable)"
 }
 
-cmd_motor() {   # importa o artefato do GitHub Actions: só os 4 arquivos esperados, hashes conferidos, marcas do SGSR 2 e do perfil
+cmd_motor() {   # importa o artefato do GitHub Actions: só os 4 arquivos esperados (e os textos das licenças), hashes conferidos, marcas do SGSR 2 e do perfil
   local z="${1:-}"; [[ -f "$z" ]] || fail "uso: motor <dqxi-sgsr2-engine-<commit>.zip>  (baixe pelo navegador: Actions > a execução > Artifacts)"
   local d="$WORK/motor/$(stamp)"; mkdir -p "$d"
   python3 -I - "$z" "$d" <<'PY' || fail "o zip não é o artefato do motor"
-import sys, zipfile
+import re, sys, zipfile
 want = {'libdmhost.so', 'engine-receipt.json', 'SHA256SUMS.txt', 'LEIA-ME.txt'}
 with zipfile.ZipFile(sys.argv[1]) as z:
     names = set(z.namelist())
-    if not want <= names or names - want:
+    lic = {n for n in names - want if re.fullmatch(r'LICENSE-[A-Za-z0-9.-]+\.(txt|md)', n)}   # textos das licenças, sem pastas
+    if not want <= names or names - want - lic:
         sys.exit('conteúdo inesperado: %s' % sorted(names))
-    for n in want:
+    for n in want | lic:
         open(sys.argv[2] + '/' + n, 'wb').write(z.read(n))
 PY
   (cd "$d" && sha256sum -c SHA256SUMS.txt) || fail "os hashes do artefato não conferem"
