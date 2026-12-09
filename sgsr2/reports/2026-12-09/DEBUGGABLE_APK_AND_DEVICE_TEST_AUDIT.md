@@ -466,6 +466,23 @@ sha256 do certificado, como o `_store_key` do N+ faz (`ring / (digest + '.json')
   `test_key_copied_from_the_creator_on_the_phone` confere que o original fica com o mesmo hash, que a chave de outro certificado não é
   copiada, que o expoente privado não aparece na saída e que o `preparar-diag` usa a cópia.
 
+### 12.2 APKs gerados no próprio celular (09/12/2026, kit 32fc671, sem internet no Termux)
+
+O `git pull` falhou ("Could not resolve host"); o kit 32fc671 já procurava a chave em `~/dqxi-sgsr2`, e o empacotador não mudou depois dele.
+O dono copiou a chave para `~/dqxi-sgsr2/chave-port.json` (600). Resultado (COMPROVADO_DEVICE):
+
+| Passo | Resultado |
+|---|---|
+| `chave` | Achou `~/dqxi-sgsr2/chave-port.json` para o certificado `9a2fce8cda3d…`: a prova RSA do `select_key` passou com a chave real |
+| `preparar-diag` | Recibo `dqxi-sgsr2-apk-receipt` v2, pacote `org.nx2a.dragonquestxide.mobile.test`, Title ID `01006C300E9F0000`, 1.0.3 |
+| entrada | APK `5f9088d1…`, manifesto `cab425bf…`, versionCode 196609, motor `3227f755…` (build ID `a9c92b010224951f`), debuggable false |
+| `dqxi-sgsr2-debuggable.apk` | `9f2f648c…`, versionCode 196610, debuggable true, motor `c7ffe071…` (build ID `efbf398a1c13ff7e`), signatário `9a2fce8cda3d…` |
+| `dqxi-restore.apk` | `ff6dac87…`, versionCode 196611, debuggable false, motor original `3227f755…`, signatário `9a2fce8cda3d…` |
+
+Os dois APKs têm o mesmo signatário do port instalado. A volta tem versionCode maior que o de teste, então restaurar é uma atualização
+comum. Nada foi instalado ainda. Antes do `instalar`: salvar no jogo e exportar o save pelo menu de pausa (Jogo → exportar save ZIP;
+`docs/SAVES.md` do N+), com o jogo fechado.
+
 **Sem a chave original não há instalação por cima.** A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.

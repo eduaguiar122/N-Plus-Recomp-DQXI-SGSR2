@@ -157,7 +157,8 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | Área "Assinaturas" no app criador do N+ do dono | O dono não a encontrou | REPORTADO |
 | Trocar o motor sem reassinar | Impossível: o jogo só carrega `libdmhost.so` de dentro do APK (`System.loadLibrary`), e o `DriverStore` reserva esse nome | COMPROVADO_CODIGO |
 | `chave` copia a chave do criador | Procura `Android/media/org.nx2a.*/keys` e, se o Termux não lê, copia pelo adb para `~/dqxi-sgsr2/chaves` (700/600), só o arquivo com o nome do certificado; o original fica igual (hash conferido no teste) | COMPROVADO_BUILD (simulado); PENDENTE no aparelho |
-| Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | PENDENTE (a chave foi achada) |
+| `preparar-diag` no celular com a chave real | Prova RSA da chave OK; `dqxi-sgsr2-debuggable.apk` `9f2f648c…` (vc 196610, debuggable, motor `c7ffe071…`) e `dqxi-restore.apk` `ff6dac87…` (vc 196611, motor original `3227f755…`), os dois com o signatário `9a2fce8cda3d…` | COMPROVADO_DEVICE |
+| Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | PENDENTE (APKs gerados; falta o dono exportar o save e rodar `instalar`) |
 | `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
 | GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |
