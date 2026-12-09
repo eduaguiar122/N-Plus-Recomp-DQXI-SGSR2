@@ -153,6 +153,9 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `chave` no aparelho | Nenhum `.json` com a chave do certificado `9a2fce8cda3d…` nas pastas comuns. A recusa aparecia como "ERRO inesperado" (`return 1` pego pelo trap ERR); agora é um `ERRO:` normal com o texto de ajuda | COMPROVADO_DEVICE (falta a chave) / COMPROVADO_BUILD (mensagem) |
 | `N-Plus-Recomp-completo.json` na pasta de saída do port (v196608, job `f0d988dd…`) | Só marca o fim da preparação: `version`, `job`, `complete`, `created`, `apk`, `data`. Não tem chave nem certificado | COMPROVADO (conteúdo lido) |
 | Onde está a chave do port | No criador do N+ que gerou o port. Como o dono não usa computador, a pasta de saída está no celular e o pacote termina em `.mobile.test` (sufixo dos ports do criador Android no código do N+), é provável que esteja no app criador do N+ do celular, exportável pela área "Assinaturas" | INFERIDO |
+| `nx2a-data.json` da pasta `-data` do port | Manifesto do pacote de dados (`porter/datapack.py`), não é a chave | COMPROVADO_CODIGO |
+| Área "Assinaturas" no app criador do N+ do dono | O dono não a encontrou | REPORTADO |
+| Trocar o motor sem reassinar | Impossível: o jogo só carrega `libdmhost.so` de dentro do APK (`System.loadLibrary`), e o `DriverStore` reserva esse nome | COMPROVADO_CODIGO |
 | Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | BLOQUEADO até a chave ser exportada |
 | `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |

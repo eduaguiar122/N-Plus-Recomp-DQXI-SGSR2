@@ -447,6 +447,14 @@ texto de ajuda fica em `key_help`, e a recusa usa `fail` (mensagem `ERRO:` norma
 - O kit agora também procura uma subpasta de Download/Documents e `~/.config/nx2android` (com `signing-keys/`, `signing-key-backups/` e
   `developer/`), que é onde o criador guarda a chave fora do Windows e do Mac.
 
+**Pasta `DragonQuestXISMods-data/`** (print do dono): `aoc/`, `mods/`, `RomFS/`, `env.txt`, `nx2a-data.json`, `settings.txt`, `shaders.dmsv`.
+Nenhum é a chave. O `nx2a-data.json` é o manifesto do pacote de dados: jogo, pacote, versão e requisitos do aparelho (`porter/datapack.py`, `MANIFEST`).
+O dono diz que o app criador do N+ que ele tem **não mostra a área "Assinaturas"** (REPORTADO; versão do app ainda não conferida).
+
+**Não há como trocar o motor sem a chave** (COMPROVADO_CODIGO): o jogo carrega o motor só de dentro do APK (`System.loadLibrary("dmhost")` em
+`ModsActivity.java` e `ExternalActivity.java`; `nativeLibraryDir` em `GameVersions.java`), e o `DriverStore.java` reserva o nome `libdmhost.so`,
+então nem a pasta de drivers serve de atalho.
+
 **Sem a chave original não há instalação por cima** (BLOQUEADO até o dono exportar). A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.
