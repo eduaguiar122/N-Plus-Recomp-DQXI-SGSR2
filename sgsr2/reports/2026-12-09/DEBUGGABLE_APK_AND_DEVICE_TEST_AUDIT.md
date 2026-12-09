@@ -373,8 +373,7 @@ Os diagnósticos do N+ entram pelo `env.txt` (o kit faz backup e volta). Eles gr
 
 - Testes sintéticos não substituem o APK real. Um manifesto com algo que o leitor estrito não conheça será **recusado** (é o desenho);
   nesse caso o modo padrão (sem debuggable) ainda pode funcionar, e o relatório do `copiar-apk` mostra o erro exato.
-- O `run-as` no Samsung (One UI) não foi testado. O Android exige o app debuggable e um build `user` permite isso; o Knox pode ter
-  restrições próprias (INFERIDO).
+- O `run-as` no Samsung (One UI) foi testado em 09/12/2026 e funciona com o APK debuggable (seção 12.3).
 - A verificação v2 da ferramenta não trata v3; o N+ não gera v3.
 - O `tar` do `backup-dados` depende do toybox do aparelho.
 - O motor oficial `8f0edb7e…` continua não reproduzível (fontes não publicadas). A restauração volta ao motor que estava instalado,
@@ -482,6 +481,15 @@ O dono copiou a chave para `~/dqxi-sgsr2/chave-port.json` (600). Resultado (COMP
 Os dois APKs têm o mesmo signatário do port instalado. A volta tem versionCode maior que o de teste, então restaurar é uma atualização
 comum. Nada foi instalado ainda. Antes do `instalar`: salvar no jogo e exportar o save pelo menu de pausa (Jogo → exportar save ZIP;
 `docs/SAVES.md` do N+), com o jogo fechado.
+
+### 12.3 Instalação e etapa 2 (09/12/2026)
+
+O dono rodou `instalar` (jogo fechado, palavra de confirmação digitada). Resultado (COMPROVADO_DEVICE, saída do kit):
+- `dqxi-sgsr2-debuggable.apk` instalado por cima, com as conferências do kit depois da instalação (versionCode, hash do APK
+  instalado igual ao arquivo, DEBUGGABLE no Android) e relatório `instalacao-<data>.txt` no celular;
+- **etapa 2: `RESULTADO: run-as funciona.`** (relatório `depuracao-<data>.txt`). O `run-as` funciona no One UI / Android 17 com o
+  APK debuggable, o que derruba a dúvida da seção 11 sobre o Knox.
+- Próximo: `backup-dados`, depois a etapa 3 (`diag-ligar`, SGSR 2 ligado no menu, `log`, `diag-desligar`).
 
 **Sem a chave original não há instalação por cima.** A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
