@@ -2,6 +2,7 @@
 and the editor are checked against a second writer). No game data: names and values only look like an N+ DQXI port's."""
 import glob
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -215,7 +216,8 @@ def apksigner_cert_sha256(apk):
     r = subprocess.run([tool, 'verify', '--min-sdk-version', '29', '--print-certs', '-v', str(apk)], capture_output=True, text=True)
     if r.returncode:
         raise AssertionError('apksigner verify failed: ' + r.stdout + r.stderr)
-    for ln in r.stdout.splitlines():
-        if 'certificate SHA-256 digest:' in ln:
-            return ln.split(':', 1)[1].strip()
-    raise AssertionError('apksigner printed no certificate digest')
+    # "Signer #1 certificate SHA-256 digest: <hex>" or, in other versions, "Signer (minSdkVersion=..): certificate SHA-256 digest: <hex>"
+    found = set(re.findall(r'certificate SHA-256 digest: ([0-9a-f]{64})', r.stdout))
+    if len(found) != 1:
+        raise AssertionError('apksigner printed %d certificate digests' % len(found))
+    return found.pop()
