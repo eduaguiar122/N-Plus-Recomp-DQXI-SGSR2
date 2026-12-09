@@ -20,7 +20,7 @@ a conclusão sobre a obra combinada é INFERIDO a partir do aviso do próprio N+
 
 ## 2. Arquivos do patch `patches/nplus-3.7.6-sgsr2.patch`
 
-sha256 `d639cc16dc6d2adea39a959bf561f9fc0126656664ba5f6012150ab008a4b078` (rev `.3`), 21 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
+sha256 `6c21652b498594492c25ff6af50081529f9aae6934f2ab23f041bbcf82d2a91d` (rev `.3`), 22 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
 O rev `.3` não importa código de terceiros: as quatro linhas novas da tabela são mudanças escritas neste projeto sobre arquivos MIT do N+.
 
 | Arquivo (`nxnative/dm/…`) | Tipo | Origem | Licença resultante | Mudança |
@@ -41,6 +41,7 @@ O rev `.3` não importa código de terceiros: as quatro linhas novas da tabela s
 | `gfx/nvn/hle_nvn.c` | alterado (rev `.3`) | N+ 3.7.6 | MIT | `nvnDeviceGetTimestampInNanoseconds` usa o mesmo relógio. |
 | `host/hle_fpslock.c` | alterado (rev `.3`) | N+ 3.7.6 | MIT | Bloco `UEB_BEGIN`…`UEB_END`: orçamentos da resolução dinâmica do UE com portão por build id, vtable e faixa; varredura só leitura. |
 | `android/gfx_vk_exec_sgsr2.inc`, `android/graphics_android.c` (rev `.3`) | alterados | este projeto / N+ 3.7.6 | MIT | Monitor da resolução da cena; página "60 FPS e resolução" e chave `ue_budget=`. |
+| `android/build.py` | alterado | N+ 3.7.6 | MIT | Opção `--symbols` (com `--release`): mesmas flags do release mais `-g`, mapeamento de caminhos também nos `.S`, e `llvm-objcopy --only-keep-debug` antes do strip. |
 | `games/01006C300E9F0000/android.tsv` | alterado | N+ 3.7.6 | MIT | Linha `sgsr2 fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61` (vira `DM_ANDROID_SGSR2`). Só chaves de shader e offsets medidos, nenhum dado do jogo. |
 
 O patch legado `patches/nplus-3.7.0-sgsr2.patch` (sha256 `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`) tem a mesma
@@ -53,6 +54,10 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
 | `device/dqxi_sgsr2_apk.py` | escrito neste projeto | MIT | Só biblioteca padrão do Python; importa as ferramentas vendorizadas. |
 | `device/dqxi_sgsr2.sh` | escrito neste projeto | MIT | Script do Termux. |
 | `build/build_host.sh`, `build/safe_extract.py` | escritos neste projeto | MIT | Montagem reprodutível. |
+| `build/elf_check.py`, `build/code_diff_classify.py`, `build/engine_receipt.py` | escritos neste projeto | MIT | Só biblioteca padrão do Python; o classificador chama o `llvm-objdump`/`llvm-nm` do NDK, sem copiar nada dele. |
+| `.github/workflows/sgsr2-engine.yml` | escrito neste projeto | MIT | Usa as actions oficiais `actions/checkout@v4` e `actions/upload-artifact@v4` (MIT, GitHub). |
+| `device/axml_edit.py` | escrito neste projeto | MIT | Formato lido da documentação pública do AOSP (`ResourceTypes.h`, citado pelo caminho); nenhum código do AOSP copiado. |
+| `tests/axml_fixtures.py`, `tests/test_axml.py` | escritos neste projeto | MIT | Escritor AXML independente para os testes; aapt2 e apksigner do Android SDK são só executados, não vendorizados. |
 | `tests/test_apk_tool.py` | escrito neste projeto | MIT | APKs sintéticos feitos por `mkapk.py`; nenhum APK real. |
 | `tests/test_menu_lang.py` | escrito neste projeto | MIT | Compila `sg_lang_pt` tirada do patch. |
 | `tests/test_ue_budget.py` | escrito neste projeto | MIT | Compila o bloco dos orçamentos tirado do patch, com memória falsa. |
@@ -71,8 +76,13 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
 - Quem distribuir o binário tem de oferecer o código correspondente: o ZIP público do N+ 3.7.6 mais o patch desta pasta, com
   `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb` na
   montagem release testada do rev `.3`).
-- Este repositório **não distribui** o binário: nenhum `.so`, APK, ZIP de release, `Lossless.dll`, chave, `prod.keys`, firmware, jogo ou save
-  entra no Git. O `.so` fica só no aparelho e na pasta privada do Drive do dono.
+- O Git **não guarda** o binário: nenhum `.so`, APK, ZIP de release, `Lossless.dll`, chave, `prod.keys`, firmware, jogo ou save
+  entra no Git. O `.so` fica no aparelho, na pasta privada do Drive do dono e, desde 09/12/2026, como **artefato temporário** do GitHub
+  Actions (`sgsr2-engine.yml`, 14 dias). Como um repositório público deixa qualquer conta do GitHub baixar esses artefatos, isso conta
+  como distribuição. Por isso cada artefato leva os textos das licenças (`LICENSE-GPL-3.0.txt`, `LICENSE-lsfg.md`,
+  `LICENSE-nxnative-MIT.txt`, `LICENSE-sgsr2-BSD-3-Clause.txt`, `LICENSE-rcas-AMD-MIT.txt`), tirados da árvore do N+ usada no build.
+  O LEIA-ME aponta o código-fonte correspondente: ZIP do N+ 3.7.6 com hash, o patch e o commit, e o comando de build.
+  O mesmo vale para os símbolos (`libdmhost.so.debug`).
 - Os shaders do LSFG nunca estão em lugar nenhum daqui: o N+ os lê em tempo de execução do `Lossless.dll` do próprio usuário.
 
 ## 5. `classes.dex` (painel Java) — BLOQUEADO para reconstrução
@@ -91,5 +101,5 @@ dex a partir de uma árvore completa.
 | BSD-3 cláusula 3 (não usar o nome da Qualcomm para endossar) | Nenhum texto daqui afirma endosso; "SGSR" só nomeia o algoritmo. |
 | MIT da AMD (manter o aviso) | Cabeçalho de `sgsr2_rcas.comp`. |
 | MIT do N+ (manter o aviso) | `device/nplus_apk/LICENSE.nxnative`; o patch não remove nenhum aviso. |
-| GPL-3.0-or-later (LSFG) | Arquivos do LSFG intocados; código correspondente reproduzível (seção 4); nada é distribuído. |
+| GPL-3.0-or-later (LSFG) | Arquivos do LSFG intocados; código correspondente reproduzível (seção 4); os artefatos temporários do Actions levam o texto da GPL-3.0 e a indicação do código-fonte correspondente. |
 | EULA da Epic | Nenhum código da Unreal; só nomes de símbolos e caminhos. |

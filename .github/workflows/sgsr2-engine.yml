@@ -35,6 +35,8 @@ jobs:
           persist-credentials: false
 
       - name: Tests (APK packager, manifest editor, Termux kit, parsers)
+        env:
+          DQXI_REQUIRE_SDK_TOOLS: '1'   # fail instead of skipping the aapt2/apksigner checks
         run: |
           set -euo pipefail
           python3 --version

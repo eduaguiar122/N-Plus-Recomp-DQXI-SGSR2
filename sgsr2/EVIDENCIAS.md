@@ -22,6 +22,8 @@ Ambiente de build: Linux x86-64; Android NDK r27c (27.2.12479018); Python 3; gls
 | --- | --- | --- | --- |
 | 3.7.6 pristino, release (r27c, O2) | `e82d1dfd2074aec0dbe07233cd1174747f27e0e6bb4fb53fe06316b792d59a73` | 2 955 672 | COMPROVADO_BUILD |
 | **3.7.6 + SGSR 2 + 60 FPS/resolução, release** (`nplus-3.7.6-2026-12-09.3`) | **`3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb`** | 3 048 864 | COMPROVADO_BUILD. Reproduzido três vezes, em pastas separadas: árvore de trabalho (duas) e `build/build_host.sh` a partir do ZIP oficial + patch |
+| **3.7.6 + SGSR 2 + 60 FPS/resolução, release com símbolos separados** (`.3`, `build_host.sh 3.7.6 --symbols`): o motor publicado pelo workflow | **`c7ffe0714d739e88a2ba6ea08bf9b0522987e233de0fcb24b1fd0672c5f08105`**, build ID `efbf398a1c13ff7e` | 3 048 864 | COMPROVADO_BUILD. Reproduzido aqui (duas pastas) e no GitHub Actions. Mesmo código do release (§9) |
+| Símbolos do motor acima (`libdmhost.so.debug`: `.debug_info`, `.debug_line`, `.symtab`) | `0f4c56a8262b17180c964745846613459394091be9d82b0d5489a228b253c93c`, mesmo build ID | 8 773 744 | COMPROVADO_BUILD; não vai para o celular |
 | 3.7.6 + SGSR 2 + 60 FPS/resolução, debug (`.3`) | `01250c4782c8b51803ab797c2f934a032416f02812da62eca003585f21001d8f` | 12 073 272 | COMPROVADO_BUILD |
 | 3.7.6 + SGSR 2, release (`.2`) | `fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1` | 3 038 744 | COMPROVADO_BUILD; substituído pelo `.3` |
 | 3.7.6 + SGSR 2, debug (`.2`) | `1313e1c264390b2e21edce3be360ab60f794a864855c376ec84cd4434d4b4f23` | 12 043 616 | COMPROVADO_BUILD; substituído pelo `.3` |
@@ -31,8 +33,9 @@ Ambiente de build: Linux x86-64; Android NDK r27c (27.2.12479018); Python 3; gls
 | Motor oficial `8f0edb7e…` | Não reproduzível: foi compilado de fontes "new-native" ausentes do ZIP (clang 19.0.1 +pgo/+bolt/+lto do NDK r28c). O mesmo vale para o `classes.dex` oficial, que traz `PackImportActivity`, uma classe ausente das fontes Java publicadas. | BLOQUEADO |
 
 Patches:
-- `patches/nplus-3.7.6-sgsr2.patch` (rev `.3`, 21 arquivos, +2785/−30): `d639cc16dc6d2adea39a959bf561f9fc0126656664ba5f6012150ab008a4b078`
-  (o rev `.2` era `59141c35…`);
+- `patches/nplus-3.7.6-sgsr2.patch` (rev `.3`, 22 arquivos, +2797/−33): `6c21652b498594492c25ff6af50081529f9aae6934f2ab23f041bbcf82d2a91d`.
+  Em relação ao `d639cc16…` anterior, só soma o `build.py --symbols` (o código do motor é o mesmo: o release continua `3e7eeec9…`).
+  O rev `.2` era `59141c35…`;
 - `patches/nplus-3.7.0-sgsr2.patch`: `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`.
 
 ## 3. Testes
@@ -41,6 +44,7 @@ Patches:
 | --- | --- | --- |
 | Harness Vulkan do lab (`tests/vk_harness/run.sh`) contra a árvore 3.7.6 com patch. lavapipe (llvmpipe, LLVM 20.1.2), Vulkan 1.4.318, `VK_LAYER_KHRONOS_validation`. | Tabela Vulkan do host com 131 funções; as fontes SGSR 2 chamam 28 e nenhuma falta. 63 checagens ok; 0 erros de validação; PASSED. | COMPROVADO_BUILD (CPU, não Adreno) |
 | Mesmo harness contra a árvore 3.7.0 | 63 ok, 0 erros | COMPROVADO_BUILD |
+| `tests/test_axml.py` (23 testes) e `tests/test_apk_tool.py` classe `DebuggableApk` (16 testes): os 18 casos da auditoria do APK debuggable, com aapt2 e apksigner como verificação independente | OK, aqui (build-tools 36.0.0) e no CI (build-tools 37). Mapa caso → teste no relatório `reports/2026-12-09/…AUDIT.md` §4 | COMPROVADO_BUILD (sintético) |
 | `tests/test_apk_tool.py` (8 testes, APKs sintéticos feitos pelo `mkapk.py` do N+) | OK. Cobre: assinatura preservada, versionCode +1/+2, só o motor muda, recusa de chave errada, de motor de origem desconhecido, de motor sem SGSR 2 e de outro jogo, e detecção de APK adulterado. | COMPROVADO_BUILD |
 | `apksigner verify` (build-tools 36) nos APKs gerados pela ferramenta | "Verifies", v2 true, mesmo certificado (SHA-256) do original | COMPROVADO_BUILD |
 | `tests/test_menu_lang.py`: a regra de idioma do menu (`sg_lang_pt`), compilada a partir do próprio patch | 19 casos iguais à regra de `GameMenuTheme.portuguese()` do N+ 3.7.6 (escolha do menu primeiro, depois idioma `pt` ou país `BR`) | COMPROVADO_BUILD |
@@ -48,8 +52,8 @@ Patches:
 | Script Termux contra um `adb` simulado | `estado`, `diag-ligar`/`diag-desligar` (idempotente), `restaurar-env` (volta ao original com hash conferido), `log`, `copiar-apk` | COMPROVADO_BUILD (simulado) |
 | `tests/test_ue_budget.py`: a lógica dos orçamentos (bloco `UEB_BEGIN`…`UEB_END` de `hle_fpslock.c`), compilada a partir do próprio patch com uma memória falsa do jogo | 10 cenários OK: espera, pronto, "Ajustada" a 60 FPS (16,5/15/17,5/14), −15% e −30%, valor inválido ignorado, jogo reescrevendo o valor, restauração, nada escrito a 30 FPS, recusa por vtable diferente, escolha via `env.txt`, varredura com o texto de ajuda | COMPROVADO_BUILD |
 | `tests/test_bench_parse.py`: o leitor de log da medição contra linhas no formato exato do motor (`[pace]`, `[nvn] timing`, `frame interval`, `replay per frame`, `scene:`, orçamentos, `SGSR2 GPU time`) | 3 testes OK | COMPROVADO_BUILD |
-| `tests/test_termux_kit.py`: o script Termux de ponta a ponta com `adb`, `pidof`, `dumpsys` e `sleep` simulados | 4 testes OK: rodada `bench` completa (recorte do log, amostras, matriz), rótulo inválido, chaves `varredura-*`/`relogio-*` com volta e recusa com o jogo aberto, ajuda | COMPROVADO_BUILD (simulado) |
-| Suíte inteira (`python3 -B -I -m unittest discover -s sgsr2/tests`) | 17 testes OK | COMPROVADO_BUILD |
+| `tests/test_termux_kit.py`: o script Termux de ponta a ponta com `adb`, `pm`, `dumpsys`, `run-as`, `getprop`, `pidof` e `sleep` simulados | 8 testes OK: rodada `bench`, rótulo inválido, chaves `varredura-*`/`relogio-*`, ajuda e, novo, o ciclo instalar → depuração → backup → restaurar, as recusas sem mudar nada (jogo aberto, sem a palavra de confirmação, outro signatário, `restaurar` sem motor original, versão menor), as checagens do aparelho (dois aparelhos, o mesmo celular listado duas vezes, outro modelo, não autorizado, outra ABI, cópia corrompida) e a importação do artefato do motor | COMPROVADO_BUILD (simulado) |
+| Suíte inteira (`python3 -B -I -m unittest discover -s sgsr2/tests`) | 60 testes OK, aqui e no GitHub Actions (execuções 48396006887, 48397893117, 48398530387) | COMPROVADO_BUILD |
 | Harness Vulkan contra o rev `.3` | não rodado de novo: o rev `.3` não muda os passes do SGSR 2 (só o monitor de cena e o relógio da GPU) | PENDENTE (opcional) |
 
 ## 4. O que o patch faz (COMPROVADO_CODIGO)
@@ -128,3 +132,21 @@ Patches:
 ## 8. Perguntas quantitativas da missão
 
 Todas PENDENTE: dependem da matriz de `TESTE-60FPS.md` no S24 Ultra. Nenhum número desta pasta é medição de jogo real.
+
+## 9. APK de diagnóstico, símbolos e workflow (09/12/2026, branch `dqxi/sgsr2-debuggable`)
+
+Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md`.
+
+| Item | Situação | Classe |
+| --- | --- | --- |
+| `build --debuggable` | Editor AXML estrito (`device/axml_edit.py`). O manifesto é editado dentro do `update_apk` do N+, depois da leitura e antes da assinatura, e conferido de novo no APK gerado. | COMPROVADO_CODIGO, COMPROVADO_BUILD (sintético) |
+| Ports do N+ declaram `android:debuggable=false` | `porter/pipeline.py` 1890–1892 chama `mkapk.py --release`; `mkapk.py` 66 grava `debuggable = not release` | COMPROVADO_CODIGO; no port do aparelho PENDENTE (`identidade`) |
+| Chave | Nunca criada: só a do certificado instalado, com prova RSA. O `_load_or_create_key` do N+ (que cria chave quando falta o arquivo) nunca é alcançado sem arquivo. | COMPROVADO_CODIGO, COMPROVADO_BUILD |
+| Motor com símbolos separados = release | Mesmo layout das seções carregadas; 52 de 416 624 palavras do `.text` diferem em 24 funções: 41 instruções independentes em outra ordem, 11 destinos de desvio no `nop` de alinhamento, 0 sem explicação | COMPROVADO_BUILD (`elf_check.py`, `code_diff_classify.py`) |
+| Workflow `sgsr2-engine.yml` | Testes → release → release com símbolos → recibo (`problems` = [], os três hashes iguais aos daqui) → artefatos com `SHA256SUMS`, LEIA-ME e licenças | COMPROVADO_BUILD (execução 48398530387, commit `6ea610d`) |
+| Artefato do motor (zip) | `bfe2c411d2e35731b2da9d86d8093701fa8b8262110aff26248c07b010785ee4`; baixado aqui, `sha256sum -c` OK, importado pelo `motor` do kit | COMPROVADO_BUILD |
+| Kit Termux (`identidade`, `motor`, `preparar-diag`, `instalar`, `depuracao`, `backup-dados`, `logcat`, `restaurar`) | Testado contra adb e aparelho simulados | COMPROVADO_BUILD (simulado); PENDENTE no aparelho |
+| `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
+| RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
+| GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |
+

@@ -180,8 +180,8 @@ def new_key():
 
 # ---------------- the official Android tools, when present (independent checks) ----------------
 def build_tool(name):
-    """Path of an Android SDK build-tools program (aapt2, apksigner), or None. Looks at ANDROID_BUILD_TOOLS, then
-    $ANDROID_HOME / $ANDROID_SDK_ROOT build-tools (newest), then PATH."""
+    """Path of an Android SDK build-tools program (aapt2, apksigner), or None (an error with DQXI_REQUIRE_SDK_TOOLS=1). Looks at
+    ANDROID_BUILD_TOOLS, then $ANDROID_HOME / $ANDROID_SDK_ROOT build-tools (newest), then PATH."""
     cands = []
     if os.environ.get('ANDROID_BUILD_TOOLS'):
         cands.append(os.path.join(os.environ['ANDROID_BUILD_TOOLS'], name))
@@ -192,6 +192,8 @@ def build_tool(name):
     for c in cands:
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
+    if os.environ.get('DQXI_REQUIRE_SDK_TOOLS') == '1':   # CI: the independent checks must run, never be skipped
+        raise RuntimeError('%s not found (DQXI_REQUIRE_SDK_TOOLS=1): the independent aapt2/apksigner checks would be skipped' % name)
     return None
 
 

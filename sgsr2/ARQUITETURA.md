@@ -247,3 +247,43 @@ replay ──► cena WxH ──► [SGSR 2 ligado] convert → activate → ups
   cena pode encolher. A varredura `DM_UE_CVAR_SCAN=1` serve para achar o `MinScreenPercentage` com o mesmo tipo de portão.
 - Se o jogo estiver limitado por CPU ou replay, baixar a resolução não sobe o FPS. A matriz separa isso (`work_p95`, `replay_ms`).
 - O Peanuts relata 48–49 FPS no Snapdragon 8 Gen 2 com 60 FPS e resolução dinâmica: o ajuste dos orçamentos sozinho não garante 60.
+
+## 13. Depuração no aparelho (APK debuggable e símbolos)
+
+Detalhes e provas: `reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md`.
+
+### 13.1 Peças
+
+```
+GitHub Actions (sgsr2-engine.yml)            celular (Termux, depuração Wi-Fi do próprio aparelho)
+  ZIP N+ 3.7.6 (hash) + patch                  dqxi_sgsr2.sh motor <artefato.zip>   → ~/dqxi-sgsr2/motor/<data>/libdmhost.so
+  build_host.sh 3.7.6            → 3e7eeec9    dqxi_sgsr2.sh copiar-apk             → ~/dqxi-sgsr2/apk/base-<vc>.apk (hash no aparelho)
+  build_host.sh 3.7.6 --symbols  → c7ffe071    dqxi_sgsr2.sh preparar-diag <chave> <motor>
+                                   + .debug       dqxi_sgsr2_apk.py build --debuggable
+  engine_receipt.py: pareamento, classificação      ├ update_apk do N+ (mesmo ZIP, mesmo dex, mesma chave)
+  das diferenças, recibo, licenças                  │   └ _manifest_patcher: versionCode → set_debuggable → check_changes
+  → artefatos engine/ e symbols/                    ├ _verify_output (v2, certificado, manifesto, arquivos)
+                                                    └ dqxi-sgsr2-debuggable.apk (vc+1), dqxi-restore.apk (vc+2), receipt.json
+                                               dqxi_sgsr2.sh instalar → preflight contra o instalado → adb install -r → conferência
+                                               dqxi_sgsr2.sh depuracao / backup-dados / logcat / restaurar
+```
+
+### 13.2 Decisões
+
+- **O manifesto é editado dentro do empacotador do N+, não depois.** O `update_apk` do N+ lê o manifesto, chama a função que troca o
+  `versionCode` e assina. A ferramenta troca essa função (só na sua instância do módulo) por uma que também liga o debuggable e confere
+  o resultado. Assim o APK que não passa na conferência nunca é assinado, e o resto do N+ continua sem nenhuma mudança.
+- **Leitor estrito separado do N+.** O leitor do N+ é tolerante. O novo recusa o que não entende e identifica atributos pelo resource ID,
+  como o Android. Inserir o atributo respeita a ordem por resource ID que o `AttributeFinder` do Android exige.
+- **Motor com símbolos separados em vez do build debug.** O build debug muda o código (otimizações) e não serve para medir. O build com
+  `-g` e strip tem o mesmo layout e diferenças de instrução classificadas, e o `.debug` fica no PC.
+- **O APK debuggable não é para jogar nem medir.** Ele existe para o `run-as` (backup da pasta privada, camada Vulkan dentro do app) e para
+  um depurador. Para medir, use o `dqxi-sgsr2.apk` ou volte com o `restaurar`.
+- **A chave e o APK nunca saem do celular.** O CI só compila o motor a partir de fontes públicas; os APKs são gerados no Termux.
+
+### 13.3 Limites
+
+- Testado só em APKs sintéticos; o primeiro APK real é o do aparelho.
+- O `run-as` no One UI, o lugar dos saves e a captura Vulkan com o driver do N+ (adrenotools) são PENDENTE.
+- RenderDoc precisa de um PC (BLOQUEADO sem notebook). GFXReconstruct pode capturar no próprio celular, mas ainda não foi testado.
+

@@ -1,0 +1,86 @@
+# Kit do celular (Termux)
+
+Ferramentas para instalar o motor SGSR 2 no port do DQXI S feito pelo N+ Recomp, testar e voltar, tudo pelo Termux com a depuração
+por Wi-Fi do próprio aparelho. Não precisa de PC nem de root.
+
+| Arquivo | Para quê |
+|---|---|
+| `dqxi_sgsr2.sh` | O kit: conversa com o adb e chama o resto. `bash dqxi_sgsr2.sh` sem argumento mostra a ajuda. |
+| `dqxi_sgsr2_apk.py` | Gera e confere os APKs (`inspect`, `build`, `preflight`, `check-host`). Só biblioteca padrão do Python. |
+| `axml_edit.py` | Leitor estrito do manifesto binário e o editor do `android:debuggable` |
+| `nplus_apk/` | Empacotador e assinador do N+ 3.7.6, sem nenhuma mudança (MIT) |
+| `dqxi_bench_parse.py` | Leitor do log da medição (`bench`) |
+
+## Instalar o kit
+
+```bash
+pkg install android-tools python git
+```
+
+```bash
+termux-setup-storage
+```
+
+```bash
+git clone --depth 1 -b dqxi/sgsr2-debuggable https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2 ~/dqxi-kit
+```
+
+```bash
+cd ~/dqxi-kit/sgsr2/device
+```
+
+Para atualizar depois:
+
+```bash
+git -C ~/dqxi-kit pull
+```
+
+## Ligar o adb no próprio celular
+
+1. Abra *Configurações → Opções do desenvolvedor → Depuração por Wi-Fi*, ligue e toque em *Parear dispositivo com código*.
+2. Com a tela dividida com o Termux, use a porta e o código dessa janela:
+   ```bash
+   adb pair 127.0.0.1:PORTA_DO_PAREAMENTO CODIGO
+   ```
+3. Use a porta mostrada na tela principal da Depuração por Wi-Fi, que é outra:
+   ```bash
+   adb connect 127.0.0.1:PORTA_DA_CONEXAO
+   ```
+
+O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vezes (localhost e mDNS) conta como um.
+
+## Comandos
+
+| Comando | O que faz | Muda algo no celular? |
+|---|---|---|
+| `identidade` | Aparelho, Android, ABI, pacote, versões, Title ID e hashes do APK, do motor, do certificado e do `classes.dex`; debuggable no manifesto e no Android | não |
+| `estado` | Resumo rápido, linhas do `env.txt` e opções salvas | não |
+| `motor <artefato.zip>` | Importa o motor baixado do GitHub Actions e confere hashes, marcas e recibo | não |
+| `copiar-apk` | Copia o APK instalado para `~/dqxi-sgsr2/apk`, conferindo o hash no aparelho | não |
+| `preparar <chave> <motor>` | Gera `dqxi-sgsr2.apk` e `dqxi-restore.apk` | não |
+| `preparar-diag <chave> <motor>` | O mesmo, com `dqxi-sgsr2-debuggable.apk` | não |
+| `instalar <apk>` | Compara com o instalado, pede confirmação, `adb install -r`, confere depois | **sim** (instala por cima, mantém os dados) |
+| `restaurar [apk]` | Instala o `dqxi-restore.apk` mais novo, com as mesmas conferências | **sim** |
+| `depuracao` | `run-as <pacote> id` e a lista de nomes da pasta privada | não |
+| `backup-dados` | Copia a pasta privada do jogo (só leitura, exige o APK debuggable) | não |
+| `logcat [linhas]` | Copia o logcat (do jogo, se aberto) | não |
+| `diag-ligar` / `diag-desligar`, `varredura-*`, `relogio-*` | Chaves de diagnóstico no `env.txt`, sempre com backup | **sim** (`env.txt`) |
+| `restaurar-env [ultimo]` | Volta o `env.txt` ao original | **sim** (`env.txt`) |
+| `log`, `bench` | Logs do jogo e medição | não |
+
+Tudo o que o kit grava fica em `~/dqxi-sgsr2` (relatórios, cópias, backups e logs). Nada é enviado para fora do celular.
+
+## Regras do kit
+
+- Nunca desinstala, nunca usa root, nunca mexe em saves, RomFS, mods, tradução, driver ou chaves.
+- Só aceita a chave que assinou o port instalado e nunca cria uma.
+- Recusa quando:
+  - o jogo está aberto;
+  - há mais de um aparelho;
+  - o modelo ou a ABI não confere;
+  - o certificado, o pacote, o Title ID ou a versão do jogo não são os do instalado;
+  - o `versionCode` não é maior;
+  - o motor não tem as marcas do SGSR 2 e do perfil do DQXI.
+- Se o Android recusar a assinatura, a mensagem é: **não desinstale o jogo**.
+
+Roteiro do primeiro teste real e restauração: `../reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md`, seções 7–9.
