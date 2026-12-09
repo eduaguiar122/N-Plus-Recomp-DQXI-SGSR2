@@ -1,0 +1,2709 @@
+diff --git a/nxnative/dm/LICENSE.sgsr2.txt b/nxnative/dm/LICENSE.sgsr2.txt
+new file mode 100644
+index 0000000..fdd3833
+--- /dev/null
++++ b/nxnative/dm/LICENSE.sgsr2.txt
+@@ -0,0 +1,29 @@
++Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
++
++Redistribution and use in source and binary forms, with or without
++modification, are permitted provided that the following conditions are met:
++
++1. Redistributions of source code must retain the above copyright notice,
++   this list of conditions and the following disclaimer.
++
++2. Redistributions in binary form must reproduce the above copyright notice,
++   this list of conditions and the following disclaimer in the documentation
++   and/or other materials provided with the distribution.
++
++3. Neither the name of the copyright holder nor the names of its contributors
++   may be used to endorse or promote products derived from this software
++   without specific prior written permission.
++
++THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
++AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
++LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
++POSSIBILITY OF SUCH DAMAGE.
++
++SPDX-License-Identifier: BSD-3-Clause
+diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
+index 2e43af2..5928781 100644
+--- a/nxnative/dm/android/gfx_vk.h
++++ b/nxnative/dm/android/gfx_vk.h
+@@ -41,7 +41,7 @@ extern _Atomic uint64_t g_pkg_n, g_pkg_bytes, g_pkg_ns;
+     X(vkCreateGraphicsPipelines) X(vkDestroyPipeline) X(vkCreateComputePipelines) X(vkCreatePipelineCache) \
+     X(vkGetPipelineCacheData) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkResetDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
+     X(vkCreateBufferView) X(vkDestroyBufferView) X(vkGetAndroidHardwareBufferPropertiesANDROID) \
+-    X(vkCreateQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
++    X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults) \
+     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
+     X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) X(vkCmdDrawIndirectByteCountEXT) X(vkCmdDrawIndirectCount) X(vkCmdDrawIndexedIndirectCount) \
+     X(vkGetRefreshCycleDurationGOOGLE) X(vkGetPastPresentationTimingGOOGLE)
+diff --git a/nxnative/dm/android/gfx_vk_exec.c b/nxnative/dm/android/gfx_vk_exec.c
+index d2e704f..ec9f369 100644
+--- a/nxnative/dm/android/gfx_vk_exec.c
++++ b/nxnative/dm/android/gfx_vk_exec.c
+@@ -2328,6 +2328,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
+ // a new command buffer (g_cmd_gen, gfx_vk_core.c) starts empty. Xenoblade Chronicles 3 docked: ~1,900 draws a frame, each with 10 dynamic-state calls and
+ // its binds, most the same as the draw before; the driver's time grows with what is recorded (vkEndCommandBuffer too). DM_VK_X_NOBC=1: everything every draw
+ extern uint64_t g_cmd_gen;
++#include "gfx_vk_exec_sgsr2.inc"   // SGSR2 in place of the game's upscale draw (DM_VK_SGSR2 / graphics menu; DQXI defaults from android.tsv sgsr2)
+ static struct { uint64_t gen; VkViewport vp; VkRect2D sc; float bc[4]; int sm[2], sw[2], sr[2], line, stencil; p_poly_offset po; VkPipelineLayout lay; uint32_t nsets, ndofs;
+                 VkDescriptorSet sets[5]; uint32_t dofs[3 * 96]; VkBuffer vb[17]; VkDeviceSize vo[17]; VkBuffer ib; VkDeviceSize io; VkIndexType it; } g_bc;
+ 
+@@ -2353,6 +2354,7 @@ static void set_dynamic(VkCommandBuffer cb) {
+     { uint32_t sw; memcpy(&sw, S.vp_sw[0], 4);
+       if (sw == 0x100) { vp.y += vp.height; vp.height = -vp.height; }
+       else if (sw) VKRED_ONCE(81, "viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", S.vp_sw[0][0], S.vp_sw[0][1] ^ 2, S.vp_sw[0][2] ^ 4, S.vp_sw[0][3] ^ 6); }
++    { float jx, jy; if (sg_jitter_draw(&jx, &jy)) { vp.x += jx * scale; vp.y += jy * scale; } }   // SGSR2: the scene moved a fraction of a render pixel (gfx_vk_exec_sgsr2.inc)
+     if (vp.minDepth < 0) vp.minDepth = 0; if (vp.maxDepth > 1) vp.maxDepth = 1;
+     if (!BC_SAME(vp, vp)) { vkCmdSetViewport(cb, 0, 1, &vp); g_bc.vp = vp; }
+     VkRect2D sc = scissor_rect(); if (!BC_SAME(sc, sc)) { vkCmdSetScissor(cb, 0, 1, &sc); g_bc.sc = sc; }
+@@ -2521,7 +2523,9 @@ static int prepare_draw(int prim, int indexed) {
+         g_res_primitive_native = primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP && primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
+         res_preflight();
+     }
++    if (sg_try_upscale()) return 0;   // SGSR2 drew this upscale draw's output (gfx_vk_exec_sgsr2.inc)
+     if (!begin_pass() || !pass_commit()) { g_vkst.skip_rt++; return 0; }
++    sg_note_draw();   // SGSR2: scene depth, render rectangle, camera (gfx_vk_exec_sgsr2.inc)
+     if (g_x_tracepass >= 0 && g_sub_pass - 1 == g_x_tracepass) g_tracing = 1;
+     uint64_t t0 = tick();
+     VkCommandBuffer cb = vk_cmd();
+diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
+new file mode 100644
+index 0000000..66587bd
+--- /dev/null
++++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
+@@ -0,0 +1,487 @@
++// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
++// game profile's env rows, not from code (no title IDs here):
++//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
++//   DM_VK_SGSR2_VIEW=<key>:<reg>:<w2c>:<v2c>   a fragment shader drawn every frame before it, whose constant buffer <reg> holds the camera
++//                                   as Unreal Engine 4's View does: WorldToClip at byte <w2c>, ViewToClip at byte <v2c> (row-vector matrices)
++//   DM_VK_SGSR2_DEPTH=reverse|normal  the scene depth's convention, measured for the game
++//   DM_VK_SGSR2_JITTER=1|halton|halton16|halton32 optional: the scene's draws moved by a different fraction of a pixel each frame (sg_jitter_draw); unset or 0: not moved
++//   DM_VK_SGSR2_PRE=<key>           optional: the fragment shader of a full-screen draw the game runs on the colour just before the upscale (Unreal Engine 4's
++//                                   FXAA): SGSR2 gets that draw's input, without its edge blur, when that draw wrote the image the upscale samples; unset: the
++//                                   upscale draw's own colour
++//   DM_VK_SGSR2_SHARP=<0-1>         optional: FSR 1's RCAS on SGSR2's output, this strong (0.25 is light); unset or 0: no sharpening pass
++//   DM_VK_SGSR2_DEBUG=<1-4>         diagnosis: a false-colour picture in place of SGSR2's output (1 change at the pixel, 2 change in the 4x4
++//                                   around, 3 history weight, 4 this frame vs the history); the history is unaffected; unset or 0: the picture
++//   DM_VK_SGSR2_TIMING=1            diagnosis: GPU time of each SGSR2 pass, a log line every 5 s (timestamps read without waiting)
++// The scene depth is the most recently drawn-into D24/D32 depth attachment of the present whose size is the colour's (the present's last four are
++// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
++// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
++// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
++#define SG_HOOK_REV "nplus-3.7.0-2026-12-09.1"
++#include "gfx_vk_sgsr2.h"
++#include "gfx_vk_sgsr2_frame.h"
++#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
++#include <stdarg.h>
++#include <stdio.h>
++
++enum { SG_NO_COLOUR, SG_NO_DEPTH, SG_DEPTH_SIZE, SG_RECT, SG_TARGET, SG_NO_VIEW, SG_NO_PREV_VIEW, SG_CAMERA, SG_RECORD, SG_OTHER_SIZE, SG_SECOND, SG_REASONS };
++static const char *const sg_reason[SG_REASONS] = {"no colour", "no scene depth this present", "depth size differs from the colour", "render rectangle",
++                                                    "output target", "no View this present", "no View the present before", "camera matrices", "SGSR2 recording",
++                                                    "another output size (held)", "a second upscale draw this present"};
++static struct {
++    int read, on, failed, reversed, view_reg, w2c, v2c;
++    uint64_t fs, view_fs;
++    vk_sgsr2_frame_t *frame;
++    struct { tex_t t; float rect_w, rect_h; } dep[4]; int ndep; uint64_t dep_present;   // this present's depth attachments, the most recent last
++    struct { uint64_t present; float w2c[16], v2c[16]; } view[2];
++    VkImage dview_img, cview_img; VkImageView dview, cview; VkFormat cview_fmt;
++    int tried;  // the first recording was logged
++    unsigned said;          // skip reasons whose first occurrence was logged with its values (bit per reason)
++    VkImage told_img[4];    // colour images already described (the shader may serve more than one draw a frame)
++    uint64_t cur_key, done_key;  // size and format of the colour of the draw being looked at; of the last frame SGSR2 upscaled (UE4 may alternate two images)
++    uint64_t done, skipped[SG_REASONS], logged, cuts;
++    struct { int n; uint64_t last; float t[16][2]; } jit;   // ViewToClip [2][0], [2][1] of consecutive Views from the first SGSR2 frame: TAA jitter, if any
++    // DM_VK_SGSR2_JITTER (sg_jitter_draw): 1 the 4x4 path, 2 Halton; the present SGSR2 last upscaled (+ 1) and its scene depth's size; the present whose
++    // offset was decided (+ 1), whether its scene draws move and by how much, and how many did (moved) or did not (kept: depth test off, ALWAYS or NEVER)
++    int jitter, jit_on, jit_said; uint64_t done_present, jit_present, jit_moved, jit_kept, jit_frames; uint32_t jit_w, jit_h; float jx, jy;
++    // DM_VK_SGSR2_PRE: its shader; its last draw's input and output and their present (+ 1); frames upscaled from its input, or without it (pre_missed)
++    uint64_t pre_fs; struct { tex_t in, out; uint64_t present; } pre; uint64_t pre_used, pre_missed; int pre_said;
++    float sharp;   // DM_VK_SGSR2_SHARP, 0-1
++    uint32_t debug, timing;   // DM_VK_SGSR2_DEBUG (0-4), DM_VK_SGSR2_TIMING
++    // the output size SGSR2 holds to (sg_try_upscale), whether that one enlarges, and the presents in a row with a draw of another size and none of it
++    uint32_t out_w, out_h; int out_up; uint64_t other_present, other_n, relocks;
++    int ident, unconfigured; uint32_t last_rw, last_rh;   // N+ port: DM_VK_SGSR2_IDENT; no profile row; the last render rectangle (menu status)
++} g_sg;
++
++// N+ port: where each setting comes from, in order: the graphics menu (vk_sgsr2_set, live: the menu's SGSR 2 page), env.txt / the environment
++// (DM_VK_SGSR2_*), then the game profile's android.tsv "sgsr2" row (android_profile.h DM_ANDROID_SGSR2: fs=<key> view=<key>:<reg>:<w2c>:<v2c>
++// depth=reverse|normal pre=<key> jitter=<0|1|halton|halton16|halton32> sharp=<0-1>). The profile row says what to replace and where the camera
++// is; it never turns SGSR2 on: the player does, in the menu (or DM_VK_SGSR2=1).
++#ifndef DM_ANDROID_SGSR2
++#define DM_ANDROID_SGSR2 ""
++#endif
++static _Atomic unsigned g_sg_gen = 1;            // bumped by vk_sgsr2_set: the replay thread reads the settings again at its next draw
++static _Atomic int g_sg_live_on = -1, g_sg_live_sharp = -1, g_sg_live_jitter = -1, g_sg_live_debug = -1;   // -1: not chosen in the menu
++static unsigned g_sg_gen_seen;
++// The graphics menu (graphics_android.c): on 0/1; sharp 0-100 (percent of RCAS strength); jitter 0 off, 1 4x4 path, 2 Halton 8, 3 Halton 16, 4 Halton 32;
++// debug 0-4. A negative value leaves that setting to env.txt and the profile.
++void vk_sgsr2_set(int on, int sharp_pct, int jitter, int debug) {
++    atomic_store_explicit(&g_sg_live_on, on, memory_order_relaxed);
++    atomic_store_explicit(&g_sg_live_sharp, sharp_pct, memory_order_relaxed);
++    atomic_store_explicit(&g_sg_live_jitter, jitter, memory_order_relaxed);
++    atomic_store_explicit(&g_sg_live_debug, debug, memory_order_relaxed);
++    atomic_fetch_add_explicit(&g_sg_gen, 1, memory_order_release);
++}
++// a "key=value" of the profile row, copied into out (empty when absent)
++static const char *sg_profile(const char *key, char *out, size_t cap) {
++    const char *p = DM_ANDROID_SGSR2; size_t k = strlen(key); out[0] = 0;
++    while (p && *p) {
++        while (*p == ' ' || *p == '\t' || *p == ';') p++;
++        const char *e = p; while (*e && *e != ' ' && *e != '\t' && *e != ';') e++;
++        if ((size_t)(e - p) > k && !strncmp(p, key, k) && p[k] == '=') { size_t n = (size_t)(e - p) - k - 1; if (n >= cap) n = cap - 1; memcpy(out, p + k + 1, n); out[n] = 0; return out; }
++        p = e;
++    }
++    return NULL;
++}
++static const char *sg_setting(const char *env, const char *key, char *buf, size_t cap) { const char *e = getenv(env); return e ? e : sg_profile(key, buf, cap); }
++static void sg_read(void) {
++    g_sg.read = 1;
++    g_sg_gen_seen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
++    char bf[40], bv[80], bd[16], bj[16], bp[40], bs[16];
++    const char *e = getenv("DM_VK_SGSR2"), *f = sg_setting("DM_VK_SGSR2_FS", "fs", bf, sizeof bf), *v = sg_setting("DM_VK_SGSR2_VIEW", "view", bv, sizeof bv),
++               *d = sg_setting("DM_VK_SGSR2_DEPTH", "depth", bd, sizeof bd), *j = sg_setting("DM_VK_SGSR2_JITTER", "jitter", bj, sizeof bj),
++               *pre = sg_setting("DM_VK_SGSR2_PRE", "pre", bp, sizeof bp), *sh = sg_setting("DM_VK_SGSR2_SHARP", "sharp", bs, sizeof bs),
++               *dbg = getenv("DM_VK_SGSR2_DEBUG"), *tm = getenv("DM_VK_SGSR2_TIMING"), *id = getenv("DM_VK_SGSR2_IDENT");
++    int live_on = atomic_load_explicit(&g_sg_live_on, memory_order_relaxed), live_sharp = atomic_load_explicit(&g_sg_live_sharp, memory_order_relaxed),
++        live_jit = atomic_load_explicit(&g_sg_live_jitter, memory_order_relaxed), live_dbg = atomic_load_explicit(&g_sg_live_debug, memory_order_relaxed);
++    int was_on = g_sg.on;
++    g_sg.on = live_on >= 0 ? live_on > 0 : (e && atoi(e) > 0);
++    g_sg.ident = id && atoi(id) > 0;
++    if (!g_sg.on) {
++        if (was_on) {   // off from the menu: the game's own upscale from the next draw; the scene is no longer moved; history starts again when on
++            if (g_sg.frame) vk_sgsr2_frame_invalidate(g_sg.frame);
++            g_sg.jit_w = g_sg.jit_h = 0; g_sg.jit_on = 0; g_sg.done_present = 0;
++            VKLOG("SGSR2: off (graphics menu or DM_VK_SGSR2): the game's own upscale draw runs");
++        }
++        return;
++    }
++    g_sg.fs = f ? strtoull(f, NULL, 16) : 0;
++    g_sg.view_reg = g_sg.w2c = g_sg.v2c = -1;
++    if (v) { char *p; g_sg.view_fs = strtoull(v, &p, 16);
++             if (*p == ':') g_sg.view_reg = (int)strtol(p + 1, &p, 10);
++             if (*p == ':') g_sg.w2c = (int)strtol(p + 1, &p, 10);
++             if (*p == ':') g_sg.v2c = (int)strtol(p + 1, &p, 10); }
++    g_sg.reversed = d && !strcmp(d, "reverse") ? 1 : d && !strcmp(d, "normal") ? 0 : -1;
++    if (live_jit >= 0) g_sg.jitter = live_jit <= 4 ? live_jit : 0;
++    else g_sg.jitter = !j || !*j || !strcmp(j, "0") ? 0 : !strcmp(j, "halton") ? 2 : !strcmp(j, "halton16") ? 3 : !strcmp(j, "halton32") ? 4 : 1;
++    if (!g_sg.jitter) { g_sg.jit_w = g_sg.jit_h = 0; g_sg.jit_on = 0; }
++    g_sg.pre_fs = pre ? strtoull(pre, NULL, 16) : 0;
++    g_sg.sharp = live_sharp >= 0 ? (float)live_sharp / 100.0f : sh ? (float)atof(sh) : 0.0f;
++    if (!(g_sg.sharp > 0.0f)) g_sg.sharp = 0.0f; else if (g_sg.sharp > 1.0f) g_sg.sharp = 1.0f;
++    { long v2 = live_dbg >= 0 ? live_dbg : dbg ? strtol(dbg, NULL, 10) : 0; g_sg.debug = v2 > 0 && v2 <= 4 ? (uint32_t)v2 : 0; }
++    g_sg.timing = tm && !strcmp(tm, "1");
++    if (!g_sg.fs || !g_sg.view_fs || g_sg.view_reg < 0 || g_sg.view_reg >= 16 || g_sg.w2c < 0 || g_sg.v2c < 0 || g_sg.w2c % 4 || g_sg.v2c % 4 ||
++        g_sg.w2c + 64 > 1024 || g_sg.v2c + 64 > 1024 || g_sg.reversed < 0) {
++        VKLOG("[RED] SGSR2: on, but this game has no SGSR2 description (android.tsv sgsr2, or DM_VK_SGSR2_FS, DM_VK_SGSR2_VIEW=<key>:<reg>:<w2c>:<v2c> and "
++              "DM_VK_SGSR2_DEPTH=reverse|normal): off");
++        g_sg.on = 0; g_sg.unconfigured = 1; return;
++    }
++    g_sg.unconfigured = 0;
++    char pc[64]; snprintf(pc, sizeof pc, g_sg.pre_fs ? "from before fs %016llx" : "the upscale draw's own", (unsigned long long)g_sg.pre_fs);
++    VKLOG("SGSR2: on (hook " SG_HOOK_REV ", %s); replaces draws of fs %016llx; camera from fs %016llx c%d (WorldToClip byte %d, ViewToClip byte %d); %s-Z depth; jitter %s; "
++          "colour %s; sharpening %.2f; debug picture %u; GPU timing %s; resource identity log %s", live_on >= 0 ? "graphics menu" : "DM_VK_SGSR2",
++          (unsigned long long)g_sg.fs, (unsigned long long)g_sg.view_fs, g_sg.view_reg, g_sg.w2c, g_sg.v2c,
++          g_sg.reversed ? "reverse" : "normal", g_sg.jitter == 1 ? "on (4x4 path)" : g_sg.jitter == 2 ? "on (Halton 2,3, 8)" : g_sg.jitter == 3 ? "on (Halton 2,3, 16)" :
++          g_sg.jitter == 4 ? "on (Halton 2,3, 32)" : "off", pc, g_sg.sharp, g_sg.debug, g_sg.timing ? "on" : "off", g_sg.ident ? "on" : "off");
++}
++// the menu changed a setting since the last read: read them again (the frame resources and, while on, the history stay)
++static inline void sg_live(void) {
++    if (__builtin_expect(atomic_load_explicit(&g_sg_gen, memory_order_relaxed) != g_sg_gen_seen, 0)) g_sg.read = 0;
++}
++// The graphics menu's status line (graphics_android.c): 0 off, 1 upscaling, 2 on and waiting for a frame it can take, -1 cannot run here
++int vk_sgsr2_status(char *buf, size_t n) {
++    int st; uint64_t sk = 0; for (int i = 0; i < SG_REASONS; i++) sk += g_sg.skipped[i];
++    if (g_sg.failed) { st = -1; snprintf(buf, n, "Unavailable: Vulkan pipelines failed"); }
++    else if (g_sg.unconfigured) { st = -1; snprintf(buf, n, "No SGSR 2 profile for this game"); }
++    else if (!g_sg.on) { st = 0; snprintf(buf, n, "Off"); }
++    else if (g_sg.done && g_sg.done_present + 2 >= g_tex_frame + 1) { st = 1; snprintf(buf, n, "Active %ux%u -> %ux%u", g_sg.last_rw, g_sg.last_rh, g_sg.out_w, g_sg.out_h); }
++    else { st = 2; snprintf(buf, n, "Waiting (%llu frames by game)", (unsigned long long)sk); }
++    return st;
++}
++
++// DM_VK_SGSR2_IDENT=1: the Vulkan identity of each SGSR2 input and output (res_uid: one number per VkImage + memory + description, a new one when a
++// handle is reused for another resource; view_uid likewise for VkImageView), with frame_id (present), pass_id (sub-pass) and lifetimes: the first
++// three frames and every 600th in full, and every time a role's resource changes. Log lines only; nothing drawn changes.
++enum { SG_ROLE_COLOR, SG_ROLE_DEPTH, SG_ROLE_TARGET, SG_ROLE_OUT, SG_ROLES };
++static const char *const sg_role_name[SG_ROLES] = {"color", "depth", "target", "output"};
++static struct { VkImage img; VkDeviceMemory mem; uint64_t pool; int64_t off; VkFormat fmt; uint32_t w, h; uint32_t uid; uint64_t first, last; } g_sg_res[64];
++static struct { VkImageView v; uint32_t uid; } g_sg_views[32];
++static uint32_t g_sg_res_next, g_sg_view_next, g_sg_role_uid[SG_ROLES];
++static uint32_t sg_res_uid(const vkimg_t *im, VkImage img, VkFormat fmt, uint32_t w, uint32_t h) {
++    VkDeviceMemory mem = im ? im->mem : VK_NULL_HANDLE; uint64_t pool = im ? im->pool : 0; int64_t off = im ? im->off : 0; int free_i = -1, old_i = 0;
++    for (int i = 0; i < 64; i++) {
++        if (g_sg_res[i].img == img && g_sg_res[i].mem == mem && g_sg_res[i].pool == pool && g_sg_res[i].off == off && g_sg_res[i].fmt == fmt && g_sg_res[i].w == w && g_sg_res[i].h == h && img) {
++            g_sg_res[i].last = g_tex_frame; return g_sg_res[i].uid; }
++        if (!g_sg_res[i].img && free_i < 0) free_i = i;
++        if (g_sg_res[i].last < g_sg_res[old_i].last) old_i = i;
++    }
++    int i = free_i >= 0 ? free_i : old_i;
++    g_sg_res[i].img = img; g_sg_res[i].mem = mem; g_sg_res[i].pool = pool; g_sg_res[i].off = off; g_sg_res[i].fmt = fmt; g_sg_res[i].w = w; g_sg_res[i].h = h;
++    g_sg_res[i].uid = ++g_sg_res_next; g_sg_res[i].first = g_sg_res[i].last = g_tex_frame;
++    return g_sg_res[i].uid;
++}
++static uint32_t sg_view_uid(VkImageView v) {
++    if (!v) return 0;
++    for (int i = 0; i < 32; i++) if (g_sg_views[i].v == v) return g_sg_views[i].uid;
++    int i = (int)(g_sg_view_next % 32); g_sg_views[i].v = v; g_sg_views[i].uid = ++g_sg_view_next; return g_sg_views[i].uid;
++}
++static void sg_ident(int role, const vkimg_t *im, VkImage img, VkFormat fmt, uint32_t w, uint32_t h, VkImageView view, int full) {
++    uint32_t uid = sg_res_uid(im, img, fmt, w, h), vuid = sg_view_uid(view);
++    int changed = g_sg_role_uid[role] && g_sg_role_uid[role] != uid;
++    if (!full && !changed && g_sg_role_uid[role]) return;
++    uint64_t first = 0; for (int i = 0; i < 64; i++) if (g_sg_res[i].uid == uid) first = g_sg_res[i].first;
++    VKLOG("SGSR2 ident: frame_id %llu pass_id %d role %s res_uid %u%s (since frame %llu) VkImage %#llx VkDeviceMemory %#llx sub %p pool %#llx+%#llx format %d %ux%u "
++          "samples %u usage %#x layout %d view_uid %u VkImageView %#llx", (unsigned long long)g_tex_frame, g_sub_pass - 1, sg_role_name[role], uid,
++          changed ? " (CHANGED)" : "", (unsigned long long)first, (unsigned long long)(uintptr_t)img, (unsigned long long)(uintptr_t)(im ? im->mem : VK_NULL_HANDLE),
++          im ? im->sub : NULL, (unsigned long long)(im ? im->pool : 0), (unsigned long long)(im ? im->off : 0), (int)fmt, w, h, im ? im->samples : 1u,
++          im ? (unsigned)im->usage : 0u, im ? (int)im->layout : -1, vuid, (unsigned long long)(uintptr_t)view);
++    g_sg_role_uid[role] = uid;
++}
++
++static int sg_depth_format(VkFormat f) {
++    return f == VK_FORMAT_D24_UNORM_S8_UINT || f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D32_SFLOAT_S8_UINT || f == VK_FORMAT_X8_D24_UNORM_PACK32 || f == VK_FORMAT_D16_UNORM;
++}
++
++// DM_VK_SGSR2_JITTER: the scene's draws moved by a different fraction of a pixel each frame (the viewport's offset, set_dynamic), and SGSR2 told the
++// offset (jitter_offset): its history then gathers more than one sample per pixel. DQXI moves its camera by none of its own (the ViewToClip log
++// line). In the image lab (tests/vk_harness/imglab.py, IMGLAB_JITTER=s, three DQXI pictures): edges and texture about a quarter closer to the
++// full-resolution picture with the camera still, a character that moves on its own about a tenth further. So it is off unless asked for, and an
++// A/B on the device decides. The offsets walk a closed path over a 4x4 grid of the pixel, a quarter of a pixel a step (=halton: Halton(2,3), eight
++// offsets, half a pixel a step: in the lab worse for a moving character).
++// A scene draw: into a D24/D32 depth attachment of the size of the scene depth SGSR2 last upscaled with, with the depth test on and not ALWAYS or
++// NEVER. A full-screen pass does not test depth (moving one would move the image it copies), the scene's geometry, its lights' volumes and its
++// translucency do. Only in the present after one SGSR2 upscaled, or the one after that, so the game's own upscale never shows moved frames for long.
++// One offset for every draw of a present, decided at its first draw into such a depth; SGSR2 is told it only when draws of that present moved.
++static const unsigned char sg_path[16][2] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {3, 1}, {2, 1}, {1, 1}, {1, 2}, {2, 2}, {3, 2}, {3, 3}, {2, 3}, {1, 3}, {0, 3}, {0, 2}, {0, 1}};
++static float sg_halton(unsigned i, unsigned b) { float f = 1.0f, r = 0.0f; while (i) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }
++static int sg_jitter_draw(float *jx, float *jy) {
++    sg_live(); if (!g_sg.read) sg_read();
++    if (!g_sg.jitter || !g_sg.on || g_sg.failed || !g_sg.jit_w) return 0;
++    if (!(S.daspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !S.rt_has_dep || !sg_depth_format(S.dfmt) || S.rt_dep.d.width != g_sg.jit_w || S.rt_dep.d.height != g_sg.jit_h) return 0;
++    if (g_sg.jit_present != g_tex_frame + 1) {
++        g_sg.jit_present = g_tex_frame + 1; g_sg.jit_moved = g_sg.jit_kept = 0;
++        g_sg.jit_on = g_sg.done_present && g_tex_frame + 1 - g_sg.done_present <= 2;
++        unsigned i = (unsigned)g_sg.done;   // consecutive SGSR2 frames, consecutive offsets
++        if (g_sg.jitter >= 2) {   // Halton(2,3): 8, 16 or 32 offsets (Qualcomm's sample: 32, Halton(i + 1) - 0.5)
++            unsigned c = g_sg.jitter == 4 ? 32u : g_sg.jitter == 3 ? 16u : 8u;
++            g_sg.jx = sg_halton(i % c + 1, 2) - 0.5f; g_sg.jy = sg_halton(i % c + 1, 3) - 0.5f;
++        }
++        else { g_sg.jx = ((float)sg_path[i % 16][0] + 0.5f) / 4.0f - 0.5f; g_sg.jy = ((float)sg_path[i % 16][1] + 0.5f) / 4.0f - 0.5f; }
++    }
++    if (!g_sg.jit_on) return 0;
++    if (!S.ds.dt || S.ds.df < 2 || S.ds.df > 7) { g_sg.jit_kept++; return 0; }   // NVN compare functions: 1 NEVER .. 8 ALWAYS
++    g_sg.jit_moved++; *jx = g_sg.jx; *jy = g_sg.jy;
++    return 1;
++}
++
++// After begin_pass, for every draw: the scene depth and rectangle candidates, and the camera when the View's shader draws.
++// The image a draw's fragment shader samples first (its first texture binding) and that texture; why: what each binding gave, for the log (may be NULL)
++static vkimg_t *sg_first_texture(const vkshader_t *fs, const tex_t **tex, char *why, int cap) {
++    vkimg_t *src = NULL; int nw = 0; if (why && cap) why[0] = 0; *tex = NULL;
++    for (int i = 0; i < fs->nbind && !src; i++) {
++        const dmsv_bind *b = &fs->b[i]; uint64_t h;
++        if (b->kind == RK_TEX) h = vk_tex_slot_handle(S.tex[1], S.img[1], (unsigned)b->reg);
++        else if (b->kind == RK_TEX_UBO) h = mem_handle(ubo_word(1, b->reg, b->off));
++        else if (b->kind == RK_TEX_C2A) h = b->off >= 0 ? c2_handle(1, b->off) : 0;
++        else continue;
++        // vk_tex_by_id answers presence only ((vkimg_t *)1, gfx_vk_tex.c): the image comes from vk_tex on the texture it returns
++        const view_t *v = NULL; const tex_t *t = NULL; int tid = (int)(h & 0xfffff);
++        int found = tid && vk_tex_by_id(tid, &v, &t) && t;
++        if (found && (src = vk_tex(t))) *tex = t;
++        if (why && nw < cap - 64) nw += snprintf(why + nw, (size_t)(cap - nw), " [binding kind %d reg %d off %d: handle %#llx id %d %s]", b->kind, b->reg, b->off,
++                                                 (unsigned long long)h, tid, found ? (src ? "image" : "texture without image") : "no texture");
++    }
++    return src;
++}
++
++static void sg_note_draw(void) {
++    sg_live(); if (!g_sg.read) sg_read();
++    if (!g_sg.on) return;
++    if (S.rt_has_dep && sg_depth_format(S.dfmt)) {
++        if (g_sg.dep_present != g_tex_frame) { g_sg.ndep = 0; g_sg.dep_present = g_tex_frame; }
++        const int cap = (int)(sizeof g_sg.dep / sizeof g_sg.dep[0]);
++        int k = 0; while (k < g_sg.ndep && !(g_sg.dep[k].t.serial == S.rt_dep.serial && g_sg.dep[k].t.mem == S.rt_dep.mem)) k++;
++        if (k == g_sg.ndep && g_sg.ndep == cap) k = 0;   // a new one when the list is full: the oldest goes
++        if (k < g_sg.ndep) { memmove(&g_sg.dep[k], &g_sg.dep[k + 1], sizeof g_sg.dep[0] * (size_t)(g_sg.ndep - k - 1)); g_sg.ndep--; }
++        float w = S.vp[0][2], h = S.vp[0][3]; if (w == 0 && h == 0) { w = (float)S.pass_w; h = (float)S.pass_h; }
++        g_sg.dep[g_sg.ndep].t = S.rt_dep; g_sg.dep[g_sg.ndep].rect_w = fabsf(w); g_sg.dep[g_sg.ndep].rect_h = fabsf(h); g_sg.ndep++;
++    }
++    // DM_VK_SGSR2_PRE's draw (the FXAA): what it read and what it wrote, for the upscale draw after it
++    if (g_sg.pre_fs && S.sh[1] && S.sh[1]->key == g_sg.pre_fs && S.rt_has_col[0]) {
++        const tex_t *t; if (sg_first_texture(S.sh[1], &t, NULL, 0) && t) { g_sg.pre.in = *t; g_sg.pre.out = S.rt_col[0]; g_sg.pre.present = g_tex_frame + 1; }
++    }
++    if (S.sh[1] && S.sh[1]->key == g_sg.view_fs) {
++        const p_bind_buf *u = &S.ubo[1][g_sg.view_reg];
++        int need = (g_sg.w2c > g_sg.v2c ? g_sg.w2c : g_sg.v2c) + 64;
++        if (u->addr && u->size >= (uint64_t)need && vk_pool_of(u->addr, (uint64_t)need)) {   // only memory a pool covers, as cbuf_desc reads it
++            uint8_t b[1024]; vk_ubd_read(u->addr, (uint64_t)need, b);
++            int k = (int)(g_tex_frame & 1);
++            g_sg.view[k].present = g_tex_frame + 1;   // + 1: 0 is "none"
++            memcpy(g_sg.view[k].w2c, b + g_sg.w2c, 64); memcpy(g_sg.view[k].v2c, b + g_sg.v2c, 64);
++            // Unreal Engine puts the temporal AA jitter of a frame in ViewToClip [2][0] and [2][1] (clip units: 2 x pixels / size). Log only: a
++            // jittered camera says the game runs TAA, that the colour SGSR2 gets is after it, and that WorldToClip carries the jitter too
++            if (g_sg.done && g_sg.jit.n < 16 && g_sg.jit.last != g_tex_frame + 1) {
++                g_sg.jit.last = g_tex_frame + 1;
++                g_sg.jit.t[g_sg.jit.n][0] = g_sg.view[k].v2c[8]; g_sg.jit.t[g_sg.jit.n][1] = g_sg.view[k].v2c[9];
++                if (++g_sg.jit.n == 16) {
++                    char t[640]; int n = 0;
++                    for (int i = 0; i < 16 && n < (int)sizeof t - 40; i++)
++                        n += snprintf(t + n, sizeof t - n, "%s%.3f %.3f", i ? ", " : "", g_sg.jit.t[i][0] * 800.0f, g_sg.jit.t[i][1] * 450.0f);
++                    VKLOG("SGSR2: ViewToClip [2][0] [2][1] of 16 consecutive Views, as pixels of 1600x900 (TAA jitter if they move; [0][0] %.4f [1][1] %.4f "
++                          "[2][2] %.6f [3][2] %.4f): %s", g_sg.view[k].v2c[0], g_sg.view[k].v2c[5], g_sg.view[k].v2c[10], g_sg.view[k].v2c[14], t);
++                }
++            }
++        }
++    }
++}
++
++static uint64_t sg_skips(void) { uint64_t n = 0; for (int i = 0; i < SG_REASONS; i++) n += g_sg.skipped[i]; return n; }
++static void sg_skip(int why) {
++    g_sg.skipped[why]++;
++    // A frame the game's draw upscaled: SGSR2's history no longer follows the screen. Only for a draw of the colour SGSR2 upscales (or one whose colour is
++    // unknown): the shader also serves a second draw a frame of another image (device test 4), and resetting there would reset the history every frame
++    if (g_sg.frame && (!g_sg.cur_key || !g_sg.done_key || g_sg.cur_key == g_sg.done_key)) vk_sgsr2_frame_invalidate(g_sg.frame);
++}
++// sg_skip, and the values behind the reason the first time it happens (the counts alone did not say which check refused: device test 4)
++static void sg_skip_why(int why, const char *fmt, ...) {
++    sg_skip(why);
++    if (g_sg.said & (1u << why)) return;
++    g_sg.said |= 1u << why;
++    char t[400]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
++    VKLOG("SGSR2: first \"%s\" (upscale draw %llu, present %llu): %s", sg_reason[why], (unsigned long long)(g_sg.done + sg_skips()), (unsigned long long)g_tex_frame, t);
++}
++
++static void sg_log(void) {
++    uint64_t sk = sg_skips();
++    if (g_sg.done + sk < g_sg.logged + 600) return;
++    g_sg.logged = g_sg.done + sk;
++    char t[512]; int n = 0;
++    for (int i = 0; i < SG_REASONS && n < (int)sizeof t - 64; i++) if (g_sg.skipped[i]) n += snprintf(t + n, sizeof t - n, "%s%s %llu", n ? ", " : "", sg_reason[i], (unsigned long long)g_sg.skipped[i]);
++    VKLOG("SGSR2: %llu frames upscaled by SGSR2 (%llu camera cuts, %u render-rectangle changes, %llu with the scene moved by the jitter, %llu with the colour "
++          "from before DM_VK_SGSR2_PRE's draw, %llu without it), %llu by the game's draw%s%s%s",
++          (unsigned long long)g_sg.done, (unsigned long long)g_sg.cuts, vk_sgsr2_frame_rect_changes(g_sg.frame), (unsigned long long)g_sg.jit_frames,
++          (unsigned long long)g_sg.pre_used, (unsigned long long)g_sg.pre_missed, (unsigned long long)sk, n ? " (" : "", t, n ? ")" : "");
++}
++
++// Before begin_pass: 1 when SGSR2 drew this upscale draw's output (the draw is skipped), 0 to let the game's draw run.
++static int sg_try_upscale(void) {
++    sg_live(); if (!g_sg.read) sg_read();
++    if (!g_sg.on || g_sg.failed || !S.sh[1] || S.sh[1]->key != g_sg.fs) return 0;
++    // The pipelines at the first upscale draw (in a menu, seconds after the start), not at the first complete frame in the 3D world: the first
++    // device run with the hook ended there with "stack corruption detected" before vk_sgsr2_init's last line, and the steps before it in this
++    // function only read memory. A driver that cannot compile a pass then fails at once, and the log line before the crash names the pass.
++    if (!g_sg.frame) {
++        if (!vk_sgsr2_init() || !(g_sg.frame = vk_sgsr2_frame_create())) { g_sg.failed = 1; VKLOG("[RED] SGSR2: pipelines or frame resources could not be made: off"); return 0; }
++    }
++    sg_log();
++    // the colour the draw samples: its first texture binding
++    char why[256]; const tex_t *srct; g_sg.cur_key = 0;
++    vkimg_t *src = sg_first_texture(S.sh[1], &srct, why, (int)sizeof why);
++    // a 2D sampled view of layer 0, level 0 (the image's own view may be an array or a cube: the convert shader samples a sampler2D)
++    int bad = !src || src->samples > 1 || (src->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || src->d > 1;
++    {   // each colour image once (up to four): device test 4 had two draws of this shader a frame
++        const int cap = (int)(sizeof g_sg.told_img / sizeof g_sg.told_img[0]); VkImage key = src ? src->img : VK_NULL_HANDLE; int k = 0;
++        while (k < cap && g_sg.told_img[k] && g_sg.told_img[k] != key) k++;
++        if (k < cap && !g_sg.told_img[k]) {
++            g_sg.told_img[k] = key ? key : (VkImage)(uintptr_t)1;
++            if (src) VKLOG("SGSR2: colour of an upscale draw: %ux%u format %d, view type %d, %u layer(s), %u level(s), %u sample(s)%s;%s", src->w, src->h, src->fmt, src->vtype,
++                           src->layers, src->levels, src->samples, bad ? " (not usable)" : "", why);
++            else VKLOG("[RED] SGSR2: the upscale draw's texture was not found:%s", why);
++        }
++    }
++    if (bad) { sg_skip(SG_NO_COLOUR); return 0; }
++    g_sg.cur_key = (uint64_t)src->w | (uint64_t)src->h << 16 | (uint64_t)(uint32_t)src->fmt << 32;
++    // the scene depth of this present: the most recently drawn-into depth attachment at the colour's size
++    if (!g_sg.ndep || g_sg.dep_present != g_tex_frame) { sg_skip_why(SG_NO_DEPTH, "%d depth attachment(s) noted, last in present %llu", g_sg.ndep, (unsigned long long)g_sg.dep_present); return 0; }
++    int di = g_sg.ndep - 1; while (di >= 0 && !(g_sg.dep[di].t.d.width == src->w && g_sg.dep[di].t.d.height == src->h)) di--;
++    vkimg_t *dep = di >= 0 ? vk_tex(&g_sg.dep[di].t) : NULL;
++    if (!dep || !(dep->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || dep->w != src->w || dep->h != src->h) {
++        char l[160]; int n = 0; l[0] = 0;
++        for (int i = 0; i < g_sg.ndep && n < (int)sizeof l - 40; i++) n += snprintf(l + n, sizeof l - n, "%s%ux%u", i ? ", " : "", g_sg.dep[i].t.d.width, g_sg.dep[i].t.d.height);
++        sg_skip_why(SG_DEPTH_SIZE, "colour %ux%u; this present's depths (oldest first) %s; chosen %d: image %s, aspect %#x, %ux%u", src->w, src->h, l, di,
++                    dep ? "yes" : "no", dep ? (unsigned)dep->aspect : 0u, dep ? dep->w : 0u, dep ? dep->h : 0u);
++        return 0;
++    }
++    // DM_VK_SGSR2_PRE: that pass's input, when it wrote the image this draw samples in this present (UE4: tonemapper -> FXAA -> upscale), at the same size;
++    // otherwise the draw's own colour, as without it. After the depth check: the game's other draw of this shader (800x450) stops there
++    int pre = 0;
++    if (g_sg.pre_fs) {
++        vkimg_t *pin = g_sg.pre.present == g_tex_frame + 1 ? vk_tex(&g_sg.pre.in) : NULL, *pout = pin ? vk_tex(&g_sg.pre.out) : NULL;
++        pre = pin && pout && pout->img == src->img && pin->img != src->img && pin->w == src->w && pin->h == src->h && pin->samples <= 1 &&
++              !(pin->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && pin->d <= 1;
++        if (pre ? !(g_sg.pre_said & 1) : !(g_sg.pre_said & 2)) {   // the first of each, once
++            g_sg.pre_said |= pre ? 1 : 2;
++            if (pre) VKLOG("SGSR2: colour from before fs %016llx: %ux%u format %d (the upscale draw samples that draw's output, %ux%u format %d)",
++                           (unsigned long long)g_sg.pre_fs, pin->w, pin->h, pin->fmt, src->w, src->h, src->fmt);
++            else VKLOG("[RED] SGSR2: no colour from before fs %016llx for this upscale draw (its last draw in present %llu, now %llu; it wrote %s; its input %s %ux%u, "
++                       "the upscale's %ux%u): the upscale draw's own colour", (unsigned long long)g_sg.pre_fs,
++                       (unsigned long long)(g_sg.pre.present ? g_sg.pre.present - 1 : 0), (unsigned long long)g_tex_frame,
++                       !pout ? "no image" : pout->img == src->img ? "the image the upscale samples" : "another image", pin ? "image" : "none",
++                       pin ? pin->w : 0u, pin ? pin->h : 0u, src->w, src->h);
++        }
++        if (pre) src = pin;
++    }
++    uint32_t rw = (uint32_t)(g_sg.dep[di].rect_w + 0.5f), rh = (uint32_t)(g_sg.dep[di].rect_h + 0.5f);
++    if (rw < 64 || rh < 64 || rw > src->w || rh > src->h) { sg_skip_why(SG_RECT, "rectangle %ux%u (the last viewport into the depth) in %ux%u", rw, rh, src->w, src->h); return 0; }
++    // the output: the draw's colour target (through its view's level and layer, as begin_pass binds it), over its viewport (mapped as set_dynamic maps it)
++    vkimg_t *dst = S.rt_has_col[0] ? vk_tex(&S.rt_col[0]) : NULL;
++    const view_t *cv = S.rt_has_cview[0] ? &S.rt_cview[0] : NULL;
++    uint32_t lv = cv && cv->set_levels ? cv->base_level : 0, ly = cv && cv->set_layers ? cv->min_layer : 0;
++    const vkfmt_t *tf = vk_fmt(S.rt_col[0].d.format), *vf = cv && cv->set_format ? vk_fmt(cv->format) : tf;
++    uint32_t tw = dst ? (dst->w >> lv ? dst->w >> lv : 1) : 0, th = dst ? (dst->h >> lv ? dst->h >> lv : 1) : 0;
++    float ox = S.vp[0][0], oy = S.vp[0][1], ow = S.vp[0][2], oh = S.vp[0][3];
++    if (dst && ow == 0 && oh == 0) { ow = (float)tw; oh = (float)th; }
++    if (dst && g_lower_left && !g_flipy) oy = (float)th - oy - oh;
++    int32_t dx = (int32_t)ox, dy = (int32_t)oy; uint32_t dw = (uint32_t)(ow + 0.5f), dh = (uint32_t)(oh + 0.5f);
++    if (!dst || !(dst->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || (dst->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !vf || vf->vk != dst->fmt ||
++        lv >= dst->levels || ly >= dst->layers || ow <= 0 || oh <= 0 || dx < 0 || dy < 0 || dw < rw || dh < rh || (uint32_t)dx + dw > tw || (uint32_t)dy + dh > th) {
++        sg_skip_why(SG_TARGET, "target %s %ux%u format %d usage %#x aspect %#x, %u level(s) %u layer(s); view %s (level %u layer %u, format %d, texture format %d -> %d); "
++                    "viewport %.1f,%.1f %.1fx%.1f (lower-left %d, flip-y %d) -> %d,%d %ux%u in %ux%u; rectangle %ux%u",
++                    dst ? "yes" : "no", dst ? dst->w : 0u, dst ? dst->h : 0u, dst ? (int)dst->fmt : 0, dst ? (unsigned)dst->usage : 0u, dst ? (unsigned)dst->aspect : 0u,
++                    dst ? dst->levels : 0u, dst ? dst->layers : 0u, cv ? "yes" : "no", lv, ly, vf ? (int)vf->vk : -1, S.rt_col[0].d.format, tf ? (int)tf->vk : -1,
++                    S.vp[0][0], S.vp[0][1], S.vp[0][2], S.vp[0][3], (int)g_lower_left, (int)g_flipy, dx, dy, dw, dh, tw, th, rw, rh);
++        return 0;
++    }
++    // One output size, one draw a present. Device log of 03/12 22:34 (hook .6): from 239 s on, the game also drew this shader 1600x900 -> 1600x900
++    // in turn with the 1920x1080 upscale, and the images and history were made again at each change, 715 times in two minutes, with frames of 200 to
++    // 900 ms. SGSR2 now holds to one output size: a draw of another is left to the game, unless the held size is a copy (not enlarged) and this one
++    // enlarges, or no draw of the held size came for 60 presents in a row (docked to handheld). And only the first draw of a present feeds the history.
++    {
++        int up = (uint64_t)dw * dh > (uint64_t)rw * rh;
++        if (!g_sg.out_w || ((dw != g_sg.out_w || dh != g_sg.out_h) && ((up && !g_sg.out_up) || g_sg.other_n >= 60))) {
++            if (g_sg.out_w) { g_sg.relocks++; VKLOG("SGSR2: output size %ux%u -> %ux%u (%s)", g_sg.out_w, g_sg.out_h, dw, dh,
++                                                    up && !g_sg.out_up ? "this one enlarges, the held one did not" : "no draw of the held size for 60 presents"); }
++            g_sg.out_w = dw; g_sg.out_h = dh; g_sg.out_up = up; g_sg.other_n = 0;
++        }
++        if (dw != g_sg.out_w || dh != g_sg.out_h) {
++            if (g_sg.other_present != g_tex_frame + 1) { g_sg.other_present = g_tex_frame + 1; g_sg.other_n++; }
++            sg_skip_why(SG_OTHER_SIZE, "output %ux%u (rectangle %ux%u), held %ux%u", dw, dh, rw, rh, g_sg.out_w, g_sg.out_h); return 0;
++        }
++        if (g_sg.done_present == g_tex_frame + 1) { sg_skip_why(SG_SECOND, "present %llu already upscaled", (unsigned long long)g_tex_frame); return 0; }
++    }
++    // the camera: this present's View and the one before
++    const typeof(g_sg.view[0]) *now = &g_sg.view[g_tex_frame & 1], *before = &g_sg.view[(g_tex_frame + 1) & 1];
++    if (now->present != g_tex_frame + 1) { sg_skip_why(SG_NO_VIEW, "View last read in present %llu", (unsigned long long)(now->present ? now->present - 1 : 0)); return 0; }
++    if (before->present != g_tex_frame) { sg_skip_why(SG_NO_PREV_VIEW, "the other View slot holds present %llu", (unsigned long long)(before->present ? before->present - 1 : 0)); return 0; }
++    float c2p[4][4]; int same = 0;
++    float tan_half = now->v2c[0] != 0.0f ? 1.0f / now->v2c[0] : 0.0f, znear = now->v2c[14];
++    if (!vk_sgsr2_clip_to_prev(now->w2c, before->w2c, c2p, &same) || !(tan_half > 0.01f && tan_half < 20.0f) || !(znear > 0.0f && znear < 1e6f)) {
++        sg_skip_why(SG_CAMERA, "tan(hfov/2) %g, near %g, ViewToClip[0][0] %g", tan_half, znear, now->v2c[0]); return 0; }
++    // a camera cut (the screen centre, 1000 units away at near 3, moves more than a quarter of the screen): history starts again
++    { const float d = znear / 1000.0f, w = c2p[3][3] + d * c2p[2][3];
++      float px = w != 0.0f ? (c2p[3][0] + d * c2p[2][0]) / w : 9.0f, py = w != 0.0f ? (c2p[3][1] + d * c2p[2][1]) / w : 9.0f;
++      if ((fabsf(px) > 0.5f || fabsf(py) > 0.5f) && g_sg.frame) { vk_sgsr2_frame_invalidate(g_sg.frame); g_sg.cuts++; } }
++    // the depth-only view of the depth image
++    if (g_sg.dview_img != dep->img) {
++        if (g_sg.dview) vk_defer_free_view(g_sg.dview);
++        g_sg.dview = VK_NULL_HANDLE; g_sg.dview_img = VK_NULL_HANDLE;
++        VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, dep->img, VK_IMAGE_VIEW_TYPE_2D, dep->fmt, {0, 0, 0, 0},
++                                    {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1}};
++        if (vkCreateImageView(V.dev, &vi, NULL, &g_sg.dview)) { g_sg.dview = VK_NULL_HANDLE; sg_skip(SG_DEPTH_SIZE); return 0; }
++        g_sg.dview_img = dep->img;
++    }
++    // the hook's own 2D view of the colour (made here, after every check: the other draw of this shader samples another image)
++    if (g_sg.cview_img != src->img || g_sg.cview_fmt != src->fmt) {
++        if (g_sg.cview) vk_defer_free_view(g_sg.cview);
++        g_sg.cview = VK_NULL_HANDLE; g_sg.cview_img = VK_NULL_HANDLE;
++        VkImageViewCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, src->img, VK_IMAGE_VIEW_TYPE_2D, src->fmt, {0, 0, 0, 0},
++                                    {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
++        if (vkCreateImageView(V.dev, &ci, NULL, &g_sg.cview)) { g_sg.cview = VK_NULL_HANDLE; sg_skip(SG_NO_COLOUR); return 0; }
++        g_sg.cview_img = src->img; g_sg.cview_fmt = src->fmt;
++    }
++    vk_sgsr2_frame_inputs_t in; memset(&in, 0, sizeof in);
++    in.color = g_sg.cview; in.depth = g_sg.dview;
++    in.render_width = rw; in.render_height = rh; in.input_width = src->w; in.input_height = src->h;
++    in.display_width = dw; in.display_height = dh;
++    memcpy(in.clip_to_prev_clip, c2p, sizeof c2p);
++    in.pre_exposure = 1.0f; in.camera_fov_angle_hor = tan_half; in.camera_near = znear;
++    in.same_camera = (uint32_t)same; in.min_lerp_contribution = same ? 0.3f : 0.0f;
++    // What was checked above, for this draw: the game's upscale draw of a present whose scene depth (same size) and two consecutive Views were read.
++    in.real_game_frame = 1; in.same_scene_inputs_valid = 1; in.camera_reprojection_valid = 1;
++    in.depth_reversed = (uint32_t)g_sg.reversed; in.depth_is_normal_z = (uint32_t)!g_sg.reversed;
++    in.sharpness = g_sg.sharp;
++    in.debug_mode = g_sg.debug; in.timing = g_sg.timing;
++    // the offset this present's scene draws were drawn with (sg_jitter_draw), in render pixels: the content at a pixel's centre is the scene at centre - offset
++    int moved = g_sg.jit_present == g_tex_frame + 1 && g_sg.jit_on && g_sg.jit_moved;
++    in.jitter_offset[0] = moved ? g_sg.jx : 0.0f; in.jitter_offset[1] = moved ? g_sg.jy : 0.0f;
++    if (!g_sg.tried) { g_sg.tried = 1; VKLOG("SGSR2: recording the first frame: %ux%u of %ux%u -> %ux%u at %d,%d of %ux%u (level %u, layer %u)", rw, rh, src->w, src->h, dw, dh, dx, dy, tw, th, lv, ly); }
++    if (S.pass_open) vk_end_pass();
++    VkCommandBuffer cb = vk_cmd();
++    vk_img_barrier_all(cb);
++    VkImageView out = VK_NULL_HANDLE;
++    if (!vk_sgsr2_process_frame(g_sg.frame, cb, &in, &out) || !out || !vk_sgsr2_frame_output_image(g_sg.frame)) { sg_skip_why(SG_RECORD, "vk_sgsr2_process_frame refused (see the [RED] line before, if any)"); return 0; }
++    VkImageBlit r = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)dw, (int32_t)dh, 1}},
++                     {VK_IMAGE_ASPECT_COLOR_BIT, lv, ly, 1}, {{dx, dy, 0}, {dx + (int32_t)dw, dy + (int32_t)dh, 1}}};
++    vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(g_sg.frame), VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, VK_FILTER_NEAREST);
++    vk_img_barrier_all(cb);
++    dst->gpu_w = 1;
++    g_sg.done_key = g_sg.cur_key;
++    if (pre) g_sg.pre_used++; else if (g_sg.pre_fs) g_sg.pre_missed++;
++    g_sg.done_present = g_tex_frame + 1; g_sg.jit_w = dep->w; g_sg.jit_h = dep->h; g_sg.other_n = 0;
++    if (moved) {
++        g_sg.jit_frames++;
++        if (g_sg.jit_said < 3) { g_sg.jit_said++;
++            VKLOG("SGSR2: jitter, present %llu: %llu draws into the %ux%u scene depth moved by %.3f,%.3f px; %llu into it not moved (depth test off, ALWAYS or NEVER)",
++                  (unsigned long long)g_tex_frame, (unsigned long long)g_sg.jit_moved, dep->w, dep->h, g_sg.jx, g_sg.jy, (unsigned long long)g_sg.jit_kept); }
++    }
++    g_sg.last_rw = rw; g_sg.last_rh = rh;
++    if (g_sg.ident) {   // DM_VK_SGSR2_IDENT: the Vulkan identity of this frame's inputs and outputs (sg_ident)
++        int full = g_sg.done < 3 || g_sg.done % 600 == 0;
++        sg_ident(SG_ROLE_COLOR, src, src->img, src->fmt, src->w, src->h, g_sg.cview, full);
++        sg_ident(SG_ROLE_DEPTH, dep, dep->img, dep->fmt, dep->w, dep->h, g_sg.dview, full);
++        sg_ident(SG_ROLE_TARGET, dst, dst->img, dst->fmt, dst->w, dst->h, VK_NULL_HANDLE, full);
++        sg_ident(SG_ROLE_OUT, NULL, vk_sgsr2_frame_output_image(g_sg.frame), VK_FORMAT_UNDEFINED, dw, dh, out, full);
++    }
++    if (!g_sg.done++) VKLOG("SGSR2: first frame: %ux%u of %ux%u (%s-Z depth %ux%u) -> %ux%u at %d,%d of %ux%u; tan(hfov/2) %.4f, near %g",
++                            rw, rh, src->w, src->h, g_sg.reversed ? "reverse" : "normal", dep->w, dep->h, dw, dh, dx, dy, tw, th, tan_half, znear);
++    return 1;
++}
+diff --git a/nxnative/dm/android/gfx_vk_sgsr2.c b/nxnative/dm/android/gfx_vk_sgsr2.c
+new file mode 100644
+index 0000000..fdb4c8a
+--- /dev/null
++++ b/nxnative/dm/android/gfx_vk_sgsr2.c
+@@ -0,0 +1,232 @@
++#include "gfx_vk_sgsr2.h"
++#include "sgsr2_convert_comp.spv.h"
++#include "sgsr2_activate_comp.spv.h"
++#include "sgsr2_upscale_comp.spv.h"
++#include "sgsr2_rcas_comp.spv.h"
++
++#include <string.h>
++
++enum { SGSR2_STAGES = 4 };
++enum { SGSR2_SAMPLED_MAX = 4, SGSR2_STORAGE_MAX = 2 };
++
++typedef struct {
++    VkDescriptorSetLayout set_layout;
++    VkPipelineLayout pipeline_layout;
++    VkPipeline pipeline;
++    uint32_t sampled_count;
++    uint32_t storage_count;
++} sgsr2_stage_t;
++
++static struct {
++    sgsr2_stage_t stage[SGSR2_STAGES];
++    int ready;
++    int failed;
++    int rcas;   /* the optional fourth pass (RCAS) was made: its failure leaves the three passes running, unsharpened */
++} g_sgsr2;
++
++static void sgsr2_drop_stage(sgsr2_stage_t *s) {
++    if (s->pipeline) vkDestroyPipeline(V.dev, s->pipeline, NULL);
++    if (s->pipeline_layout) vkDestroyPipelineLayout(V.dev, s->pipeline_layout, NULL);
++    if (s->set_layout) vkDestroyDescriptorSetLayout(V.dev, s->set_layout, NULL);
++    memset(s, 0, sizeof *s);
++}
++
++static int sgsr2_make_stage(sgsr2_stage_t *s, const char *name, const uint32_t *words, size_t byte_count,
++                            uint32_t sampled_count, uint32_t storage_count) {
++    VkDescriptorSetLayoutBinding bindings[1 + SGSR2_SAMPLED_MAX + SGSR2_STORAGE_MAX];
++    memset(bindings, 0, sizeof bindings);
++    bindings[0] = (VkDescriptorSetLayoutBinding){0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
++    for (uint32_t i = 0; i < sampled_count; i++)
++        bindings[1 + i] = (VkDescriptorSetLayoutBinding){1 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
++    for (uint32_t i = 0; i < storage_count; i++)
++        bindings[1 + sampled_count + i] = (VkDescriptorSetLayoutBinding){1 + sampled_count + i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
++
++    VkDescriptorSetLayoutCreateInfo dsl = {
++        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0,
++        1 + sampled_count + storage_count, bindings
++    };
++    VkResult r = vkCreateDescriptorSetLayout(V.dev, &dsl, NULL, &s->set_layout);
++    if (r) goto fail;
++    void vk_dsl_register(VkDescriptorSetLayout, const VkDescriptorSetLayoutBinding *, uint32_t);
++    vk_dsl_register(s->set_layout, bindings, 1 + sampled_count + storage_count);
++
++    VkPipelineLayoutCreateInfo pli = {
++        VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &s->set_layout, 0, NULL
++    };
++    r = vkCreatePipelineLayout(V.dev, &pli, NULL, &s->pipeline_layout);
++    if (r) goto fail;
++
++    VkShaderModuleCreateInfo smi = {
++        VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, byte_count, words
++    };
++    VkShaderModule shader = VK_NULL_HANDLE;
++    r = vkCreateShaderModule(V.dev, &smi, NULL, &shader);
++    if (r) goto fail;
++
++    /* One line before and after the driver's compile: the log is line-buffered, so after a crash inside the driver (the first device
++     * run with the hook ended with "stack corruption detected" before the line below vk_sgsr2_init writes) the last line names the pass. */
++    VKLOG("SGSR2: the driver compiles the %s pass (%zu bytes of SPIR-V)", name, byte_count);
++    VkComputePipelineCreateInfo ci = {
++        VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
++        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0,
++         VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", NULL},
++        s->pipeline_layout, VK_NULL_HANDLE, -1
++    };
++    r = vkCreateComputePipelines(V.dev, V.pcache, 1, &ci, NULL, &s->pipeline);
++    vkDestroyShaderModule(V.dev, shader, NULL);
++    if (r) goto fail;
++    VKLOG("SGSR2: %s pass compiled", name);
++
++    s->sampled_count = sampled_count;
++    s->storage_count = storage_count;
++    return 1;
++
++fail:
++    VKLOG("[RED] SGSR2 compute stage creation failed (%s pass): %d", name, r);
++    sgsr2_drop_stage(s);
++    return 0;
++}
++
++int vk_sgsr2_init(void) {
++    if (g_sgsr2.ready) return 1;
++    if (g_sgsr2.failed) return 0;
++    memset(&g_sgsr2, 0, sizeof g_sgsr2);
++    /* The activate pass uses textureGatherOffset with a non-constant offset (SPIR-V
++     * ImageGatherExtended). The host enables every supported feature (gfx_vk_core.c), so only a
++     * device without it is refused here. */
++    VKLOG("SGSR2: creating the compute pipelines");
++    VkPhysicalDeviceFeatures2 features = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, NULL};
++    vkGetPhysicalDeviceFeatures2(V.pd, &features);   /* in the host's VK_INST_FNS table; the 1.0 query is not */
++    if (!features.features.shaderImageGatherExtended) {
++        VKLOG("[RED] SGSR2 needs shaderImageGatherExtended, which this device does not have");
++        g_sgsr2.failed = 1;
++        return 0;
++    }
++
++    int ok =
++        sgsr2_make_stage(&g_sgsr2.stage[0], "convert", sgsr2_convert_comp_spv, sizeof sgsr2_convert_comp_spv, 4, 2) &&
++        sgsr2_make_stage(&g_sgsr2.stage[1], "activate", sgsr2_activate_comp_spv, sizeof sgsr2_activate_comp_spv, 3, 2) &&
++        sgsr2_make_stage(&g_sgsr2.stage[2], "upscale", sgsr2_upscale_comp_spv, sizeof sgsr2_upscale_comp_spv, 3, 2);
++    if (!ok) {
++        for (int i = 0; i < SGSR2_STAGES; i++) sgsr2_drop_stage(&g_sgsr2.stage[i]);
++        g_sgsr2.failed = 1;
++        return 0;
++    }
++    g_sgsr2.rcas = sgsr2_make_stage(&g_sgsr2.stage[3], "rcas", sgsr2_rcas_comp_spv, sizeof sgsr2_rcas_comp_spv, 1, 1);
++    if (!g_sgsr2.rcas) VKLOG("SGSR2: no RCAS pass: sharpening (DM_VK_SGSR2_SHARP) stays off; the three passes run");
++    g_sgsr2.ready = 1;
++    VKLOG("SGSR2 three-pass compute pipelines created (descriptor layouts ready; dispatch is caller-controlled)");
++    return 1;
++}
++
++int vk_sgsr2_rcas_available(void) { return g_sgsr2.ready && g_sgsr2.rcas; }
++
++void vk_sgsr2_destroy(void) {
++    if (!g_sgsr2.ready) return;
++    /* Caller must wait for submissions using these pipelines before destroying them. */
++    for (int i = 0; i < SGSR2_STAGES; i++) sgsr2_drop_stage(&g_sgsr2.stage[i]);
++    memset(&g_sgsr2, 0, sizeof g_sgsr2);
++}
++
++static int sgsr2_dispatch(uint32_t stage_index, VkCommandBuffer cb,
++                          VkBuffer params, VkDeviceSize params_offset,
++                          const VkImageView *sampled, const VkSampler *sampler, uint32_t sampled_count,
++                          const VkImageView *storage, uint32_t storage_count,
++                          uint32_t width, uint32_t height) {
++    if (!g_sgsr2.ready || !cb || !params || !width || !height ||
++        stage_index >= SGSR2_STAGES) return 0;
++    sgsr2_stage_t *stage = &g_sgsr2.stage[stage_index];
++    if (!stage->pipeline) return 0;   /* RCAS, when it could not be made */
++    if (sampled_count != stage->sampled_count || storage_count != stage->storage_count)
++        return 0;
++    for (uint32_t i = 0; i < sampled_count; i++) if (!sampled[i] || !sampler[i]) return 0;
++    for (uint32_t i = 0; i < storage_count; i++) if (!storage[i]) return 0;
++
++    VkDescriptorSet set = vk_alloc_set(stage->set_layout);
++    if (!set) return 0;
++
++    VkDescriptorBufferInfo ubo = {params, params_offset, sizeof(vk_sgsr2_params_t)};
++    VkDescriptorImageInfo sampled_info[SGSR2_SAMPLED_MAX];
++    VkDescriptorImageInfo storage_info[SGSR2_STORAGE_MAX];
++    VkWriteDescriptorSet writes[1 + SGSR2_SAMPLED_MAX + SGSR2_STORAGE_MAX];
++    memset(sampled_info, 0, sizeof sampled_info);
++    memset(storage_info, 0, sizeof storage_info);
++    memset(writes, 0, sizeof writes);
++
++    writes[0] = (VkWriteDescriptorSet){
++        VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 0, 0, 1,
++        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, NULL, &ubo, NULL
++    };
++    for (uint32_t i = 0; i < sampled_count; i++) {
++        sampled_info[i] = (VkDescriptorImageInfo){sampler[i], sampled[i], VK_IMAGE_LAYOUT_GENERAL};
++        writes[1 + i] = (VkWriteDescriptorSet){
++            VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 1 + i, 0, 1,
++            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled_info[i], NULL, NULL
++        };
++    }
++    for (uint32_t i = 0; i < storage_count; i++) {
++        storage_info[i] = (VkDescriptorImageInfo){VK_NULL_HANDLE, storage[i], VK_IMAGE_LAYOUT_GENERAL};
++        writes[1 + sampled_count + i] = (VkWriteDescriptorSet){
++            VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 1 + sampled_count + i, 0, 1,
++            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &storage_info[i], NULL, NULL
++        };
++    }
++
++    vkUpdateDescriptorSets(V.dev, 1 + sampled_count + storage_count, writes, 0, NULL);
++    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline);
++    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline_layout, 0, 1, &set, 0, NULL);
++    vkCmdDispatch(cb, (width + 7) / 8, (height + 7) / 8, 1);
++    vk_img_barrier_all(cb);
++    return 1;
++}
++
++int vk_sgsr2_dispatch_convert(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *s,
++    VkImageView opaque_color, VkImageView color, VkImageView depth, VkImageView velocity,
++    VkImageView ycocg_output, VkImageView motion_depth_alpha_output,
++    uint32_t render_width, uint32_t render_height) {
++    if (!s) return 0;
++    const VkImageView sampled[4] = {opaque_color, color, depth, velocity};
++    const VkSampler sampler[4] = {s->nearest_border, s->nearest_border, s->nearest_border, s->nearest_border};
++    const VkImageView storage[2] = {ycocg_output, motion_depth_alpha_output};
++    return sgsr2_dispatch(0, cb, params, params_offset, sampled, sampler, 4,
++                          storage, 2, render_width, render_height);
++}
++
++int vk_sgsr2_dispatch_activate(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *s,
++    VkImageView previous_luma_history, VkImageView motion_depth_alpha, VkImageView ycocg_color,
++    VkImageView motion_depth_clip_alpha_output, VkImageView luma_history_output,
++    uint32_t render_width, uint32_t render_height) {
++    if (!s) return 0;
++    const VkImageView sampled[3] = {previous_luma_history, motion_depth_alpha, ycocg_color};
++    const VkSampler sampler[3] = {s->nearest_edge, s->nearest_edge, s->nearest_edge};
++    const VkImageView storage[2] = {motion_depth_clip_alpha_output, luma_history_output};
++    return sgsr2_dispatch(1, cb, params, params_offset, sampled, sampler, 3,
++                          storage, 2, render_width, render_height);
++}
++
++int vk_sgsr2_dispatch_upscale(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *s,
++    VkImageView previous_history_output, VkImageView motion_depth_clip_alpha, VkImageView ycocg_color,
++    VkImageView history_output, VkImageView scene_color_output,
++    uint32_t display_width, uint32_t display_height) {
++    if (!s) return 0;
++    const VkImageView sampled[3] = {previous_history_output, motion_depth_clip_alpha, ycocg_color};
++    const VkSampler sampler[3] = {s->linear_edge, s->linear_edge, s->nearest_edge};
++    const VkImageView storage[2] = {history_output, scene_color_output};
++    return sgsr2_dispatch(2, cb, params, params_offset, sampled, sampler, 3,
++                          storage, 2, display_width, display_height);
++}
++
++int vk_sgsr2_dispatch_rcas(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *s,
++    VkImageView scene_color, VkImageView sharpened_output,
++    uint32_t display_width, uint32_t display_height) {
++    if (!s) return 0;
++    const VkImageView sampled[1] = {scene_color};
++    const VkSampler sampler[1] = {s->nearest_edge};
++    const VkImageView storage[1] = {sharpened_output};
++    return sgsr2_dispatch(3, cb, params, params_offset, sampled, sampler, 1,
++                          storage, 1, display_width, display_height);
++}
+diff --git a/nxnative/dm/android/gfx_vk_sgsr2.h b/nxnative/dm/android/gfx_vk_sgsr2.h
+new file mode 100644
+index 0000000..ebeacb0
+--- /dev/null
++++ b/nxnative/dm/android/gfx_vk_sgsr2.h
+@@ -0,0 +1,84 @@
++#pragma once
++#include "gfx_vk.h"
++#include <stddef.h>
++
++/* Qualcomm SGSR2 parameter block: matches std140 Params in the three upstream shaders (sgsr2_rcas.comp also reads sharpness). */
++typedef struct {
++    uint32_t render_size[2];
++    uint32_t display_size[2];
++    float viewport_size_inverse[2];
++    float display_size_rcp[2];
++    float jitter_offset[2];
++    float input_size_inverse[2];   /* convert: 1 / the input textures' size (the render rectangle may be smaller) */
++    float clip_to_prev_clip[4][4];
++    float pre_exposure;
++    float camera_fov_angle_hor;
++    float camera_near;
++    float min_lerp_contribution;
++    uint32_t same_camera;
++    uint32_t reset;
++    uint32_t depth_reversed;       /* convert: 1 for reverse-Z device depth */
++    uint32_t _std140_padding;
++    /* activate, upscale: the render-resolution intermediates are allocated at the input textures' size, and the render rectangle
++     * (dynamic resolution) fills their top-left render_size this frame and prev_render_size the frame before; no new images, and
++     * the display-resolution history stays valid, when the rectangle changes */
++    float alloc_size_rcp[2];       /* 1 / the intermediates' size */
++    uint32_t prev_render_size[2];  /* the rectangle of the previous frame (its luma history) */
++    float prev_jitter_offset[2];   /* activate: the previous frame's jitter_offset, in its input pixels */
++    float sharpness;               /* rcas: the lobe's scale, 0-1, linear (DM_VK_SGSR2_SHARP); not FSR 1's stops (0.2 stops = 0.87) */
++    uint32_t debug_mode;           /* upscale: 0 the picture; 1-4 a diagnostic picture instead, never in the history (DM_VK_SGSR2_DEBUG) */
++} vk_sgsr2_params_t;
++
++_Static_assert(sizeof(vk_sgsr2_params_t) == 176, "SGSR2 std140 Params must be 176 bytes");
++/* The offsets the shaders' std140 blocks read (vec2 at 8-byte, vec4[4] at 16-byte alignment): */
++_Static_assert(offsetof(vk_sgsr2_params_t, jitter_offset) == 32 && offsetof(vk_sgsr2_params_t, clip_to_prev_clip) == 48 &&
++               offsetof(vk_sgsr2_params_t, pre_exposure) == 112 && offsetof(vk_sgsr2_params_t, alloc_size_rcp) == 144 &&
++               offsetof(vk_sgsr2_params_t, prev_jitter_offset) == 160 && offsetof(vk_sgsr2_params_t, sharpness) == 168 &&
++               offsetof(vk_sgsr2_params_t, debug_mode) == 172, "SGSR2 Params offsets must match the shaders' std140 blocks");
++
++/* Create the embedded compute pipelines (Qualcomm's three, and RCAS). Safe to call more than once. RCAS is optional: when it cannot
++ * be made, the three passes still run (vk_sgsr2_rcas_available says which). */
++int vk_sgsr2_init(void);
++int vk_sgsr2_rcas_available(void);
++void vk_sgsr2_destroy(void);
++
++/*
++ * Samplers per sampled binding, as Qualcomm's reference (adreno-gpu-vulkan-code-sample-framework
++ * 60a13ff, samples/sgsr2/code/main/sgsr2_context.cpp) assigns them:
++ *   nearest_border: the four game inputs (opaque color, color, depth, velocity) -- NEAREST, CLAMP_TO_BORDER
++ *   nearest_edge:   R32_UINT YCoCg / luma history and motion-depth-alpha -- NEAREST, CLAMP_TO_EDGE
++ *   linear_edge:    motion-depth-clip-alpha and the color history feedback -- LINEAR, CLAMP_TO_EDGE
++ * A LINEAR sampler on an R32_UINT view is invalid Vulkan (VUID-vkCmdDispatch-magFilter-04553:
++ * integer formats have no SAMPLED_IMAGE_FILTER_LINEAR feature).
++ */
++typedef struct { VkSampler nearest_border, nearest_edge, linear_edge; } vk_sgsr2_samplers_t;
++
++/*
++ * Record one of the Qualcomm SGSR2 compute stages in the caller's command buffer.
++ * All source/storage images must already be in GENERAL layout and remain alive until
++ * the submission completes. Each helper issues a global runtime image barrier after its dispatch.
++ * Depth must be passed as a depth-aspect-only view (a combined depth/stencil view cannot be sampled).
++ */
++int vk_sgsr2_dispatch_convert(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *samplers,
++    VkImageView opaque_color, VkImageView color, VkImageView depth, VkImageView velocity,
++    VkImageView ycocg_output, VkImageView motion_depth_alpha_output,
++    uint32_t render_width, uint32_t render_height);
++
++int vk_sgsr2_dispatch_activate(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *samplers,
++    VkImageView previous_luma_history, VkImageView motion_depth_alpha, VkImageView ycocg_color,
++    VkImageView motion_depth_clip_alpha_output, VkImageView luma_history_output,
++    uint32_t render_width, uint32_t render_height);
++
++/* Optional fourth pass: FSR 1's RCAS on the upscale's scene colour, at display size (params.sharpness). */
++int vk_sgsr2_dispatch_rcas(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *samplers,
++    VkImageView scene_color, VkImageView sharpened_output,
++    uint32_t display_width, uint32_t display_height);
++
++int vk_sgsr2_dispatch_upscale(
++    VkCommandBuffer cb, VkBuffer params, VkDeviceSize params_offset, const vk_sgsr2_samplers_t *samplers,
++    VkImageView previous_history_output, VkImageView motion_depth_clip_alpha, VkImageView ycocg_color,
++    VkImageView history_output, VkImageView scene_color_output,
++    uint32_t display_width, uint32_t display_height);
+diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.c b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
+new file mode 100644
+index 0000000..8b9e4d6
+--- /dev/null
++++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
+@@ -0,0 +1,577 @@
++#ifndef _POSIX_C_SOURCE
++#define _POSIX_C_SOURCE 199309L   /* clock_gettime (DM_VK_SGSR2_TIMING), for a strict C11 build such as the test harness */
++#endif
++#include "gfx_vk_sgsr2_frame.h"
++
++#include <stdlib.h>
++#include <string.h>
++#include <math.h>
++#include <time.h>
++
++enum {
++    SGSR2_FORMAT_U32 = VK_FORMAT_R32_UINT,
++    SGSR2_FORMAT_RGBA16 = VK_FORMAT_R16G16B16A16_SFLOAT
++};
++
++typedef struct {
++    VkImage image;
++    VkDeviceMemory memory;
++    void *suballocation;
++    VkImageView view;
++    uint32_t width, height;
++    VkFormat format;
++    int initialized;
++} sgsr2_image_t;
++
++struct vk_sgsr2_frame {
++    uint32_t render_width, render_height;      /* the size of the render-resolution intermediates: the input textures' */
++    uint32_t display_width, display_height;
++    uint32_t prev_rect_w, prev_rect_h;         /* the render rectangle of the last frame recorded (its luma history) */
++    uint32_t rect_changes; int rect_change_logged;
++    sgsr2_image_t ycocg;
++    sgsr2_image_t motion_depth_alpha;
++    sgsr2_image_t motion_depth_clip_alpha;
++    sgsr2_image_t fallback_velocity;
++    sgsr2_image_t luma_history[2];
++    sgsr2_image_t color_history[2];
++    sgsr2_image_t scene_output;
++    sgsr2_image_t sharp_output;                /* RCAS's: made when sharpening is asked for, released when not */
++    int sharp_failed;                          /* its image could not be made: no sharpening for this frame object */
++    int rcas_fail_logged;
++    int out_sharp;                             /* the last output is RCAS's */
++    uint32_t history_read;
++    int history_valid;
++    float prev_jitter[2];                      /* the jitter of the last frame recorded */
++    vk_sgsr2_samplers_t samplers;
++    int resources_ready;
++};
++
++static int sgsr2_format_supported(VkFormat format) {
++    VkFormatProperties p;
++    vkGetPhysicalDeviceFormatProperties(V.pd, format, &p);
++    const VkFormatFeatureFlags required =
++        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
++        VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
++    return (p.optimalTilingFeatures & required) == required;
++}
++
++static void sgsr2_image_release(sgsr2_image_t *r) {
++    if (!r) return;
++    if (r->view) vk_defer_free_view(r->view);
++    if (r->image) {
++        if (r->suballocation) vk_defer_free_image_sub(r->image, r->suballocation);
++        else vk_defer_free_image(r->image, r->memory);
++    }
++    memset(r, 0, sizeof *r);
++}
++
++static int sgsr2_image_create(sgsr2_image_t *r, uint32_t width, uint32_t height,
++                              VkFormat format) {
++    if (!r || !width || !height || !sgsr2_format_supported(format)) return 0;
++    memset(r, 0, sizeof *r);
++
++    VkImageCreateInfo ci = {
++        VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0,
++        VK_IMAGE_TYPE_2D, format, {width, height, 1},
++        1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
++        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
++        VK_IMAGE_USAGE_TRANSFER_SRC_BIT,   /* the caller blits the output into the game's target */
++        VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED
++    };
++    VkResult result = vkCreateImage(V.dev, &ci, NULL, &r->image);
++    if (result) goto fail;
++
++    VkMemoryRequirements req;
++    vkGetImageMemoryRequirements(V.dev, r->image, &req);
++    uint32_t mem_type = vk_mem_type(req.memoryTypeBits,
++                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
++                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
++    if (mem_type == UINT32_MAX) goto fail;
++
++    VkDeviceSize offset = 0;
++    r->memory = vk_image_memory(&req, mem_type, &offset, &r->suballocation);
++    if (!r->memory) goto fail;
++    result = vkBindImageMemory(V.dev, r->image, r->memory, offset);
++    if (result) goto fail;
++
++    VkImageViewCreateInfo vi = {
++        VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0,
++        r->image, VK_IMAGE_VIEW_TYPE_2D, format,
++        {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
++         VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY},
++        {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}
++    };
++    result = vkCreateImageView(V.dev, &vi, NULL, &r->view);
++    if (result) goto fail;
++
++    r->width = width;
++    r->height = height;
++    r->format = format;
++    return 1;
++
++fail:
++    sgsr2_image_release(r);
++    return 0;
++}
++
++static void sgsr2_frame_release_resources(vk_sgsr2_frame_t *f) {
++    if (!f) return;
++    sgsr2_image_release(&f->ycocg);
++    sgsr2_image_release(&f->motion_depth_alpha);
++    sgsr2_image_release(&f->motion_depth_clip_alpha);
++    sgsr2_image_release(&f->fallback_velocity);
++    for (int i = 0; i < 2; i++) {
++        sgsr2_image_release(&f->luma_history[i]);
++        sgsr2_image_release(&f->color_history[i]);
++    }
++    sgsr2_image_release(&f->scene_output);
++    sgsr2_image_release(&f->sharp_output);
++    f->resources_ready = 0;
++    f->history_valid = 0;
++    f->history_read = 0;
++}
++
++static int sgsr2_frame_allocate_resources(vk_sgsr2_frame_t *f,
++                                          uint32_t rw, uint32_t rh,
++                                          uint32_t dw, uint32_t dh) {
++    const uint32_t max_dim = V.props.limits.maxImageDimension2D;
++    if (!rw || !rh || !dw || !dh || rw > max_dim || rh > max_dim ||
++        dw > max_dim || dh > max_dim || dw < rw || dh < rh) return 0;
++
++    sgsr2_frame_release_resources(f);
++    int ok =
++        sgsr2_image_create(&f->ycocg, rw, rh, SGSR2_FORMAT_U32) &&
++        sgsr2_image_create(&f->motion_depth_alpha, rw, rh, SGSR2_FORMAT_RGBA16) &&
++        sgsr2_image_create(&f->motion_depth_clip_alpha, rw, rh, SGSR2_FORMAT_RGBA16) &&
++        sgsr2_image_create(&f->fallback_velocity, rw, rh, SGSR2_FORMAT_RGBA16) &&
++        sgsr2_image_create(&f->luma_history[0], rw, rh, SGSR2_FORMAT_U32) &&
++        sgsr2_image_create(&f->luma_history[1], rw, rh, SGSR2_FORMAT_U32) &&
++        sgsr2_image_create(&f->color_history[0], dw, dh, SGSR2_FORMAT_RGBA16) &&
++        sgsr2_image_create(&f->color_history[1], dw, dh, SGSR2_FORMAT_RGBA16) &&
++        sgsr2_image_create(&f->scene_output, dw, dh, SGSR2_FORMAT_RGBA16);
++    if (!ok) {
++        sgsr2_frame_release_resources(f);
++        VKLOG("[RED] SGSR2 intermediate/history image allocation failed for %ux%u -> %ux%u",
++              rw, rh, dw, dh);
++        return 0;
++    }
++
++    f->render_width = rw;
++    f->render_height = rh;
++    f->display_width = dw;
++    f->display_height = dh;
++    f->resources_ready = 1;
++    VKLOG("SGSR2: intermediate and history images made for %ux%u -> %ux%u", rw, rh, dw, dh);
++    return 1;
++}
++
++static int sgsr2_image_prepare(VkCommandBuffer cb, sgsr2_image_t *r) {
++    if (!r || !r->image || !r->view) return 0;
++    if (r->initialized) return 1;
++    VkImageMemoryBarrier b = {
++        VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, 0,
++        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
++        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
++        VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, r->image,
++        {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}
++    };
++    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
++                         0, 0, NULL, 0, NULL, 1, &b);
++    r->initialized = 1;
++    return 1;
++}
++
++static void sgsr2_clear_u32(VkCommandBuffer cb, sgsr2_image_t *r) {
++    VkClearColorValue clear;
++    memset(&clear, 0, sizeof clear);
++    vkCmdClearColorImage(cb, r->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1,
++                         &(VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
++}
++
++static void sgsr2_clear_f16(VkCommandBuffer cb, sgsr2_image_t *r) {
++    VkClearColorValue clear;
++    memset(&clear, 0, sizeof clear);
++    vkCmdClearColorImage(cb, r->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1,
++                         &(VkImageSubresourceRange){VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
++}
++
++static VkDeviceSize sgsr2_ubo_alignment(void) {
++    VkDeviceSize requested = V.props.limits.minUniformBufferOffsetAlignment;
++    if (requested < 16) requested = 16;
++    VkDeviceSize alignment = 1;
++    while (alignment < requested && alignment <= (~(VkDeviceSize)0 >> 1))
++        alignment <<= 1;
++    return alignment;
++}
++
++static VkSampler sgsr2_sampler(VkFilter filter, VkSamplerAddressMode address) {
++    VkSamplerCreateInfo si = {
++        VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, NULL, 0,
++        filter, filter, VK_SAMPLER_MIPMAP_MODE_NEAREST,
++        address, address, address, 0.0f, VK_FALSE, 1.0f,
++        VK_FALSE, VK_COMPARE_OP_ALWAYS, 0.0f, 0.0f,
++        VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK, VK_FALSE
++    };
++    VkSampler s = VK_NULL_HANDLE;
++    return vkCreateSampler(V.dev, &si, NULL, &s) ? VK_NULL_HANDLE : s;
++}
++
++static void sgsr2_destroy_samplers(vk_sgsr2_samplers_t *s) {
++    if (s->nearest_border) vkDestroySampler(V.dev, s->nearest_border, NULL);
++    if (s->nearest_edge) vkDestroySampler(V.dev, s->nearest_edge, NULL);
++    if (s->linear_edge) vkDestroySampler(V.dev, s->linear_edge, NULL);
++    memset(s, 0, sizeof *s);
++}
++
++vk_sgsr2_frame_t *vk_sgsr2_frame_create(void) {
++    vk_sgsr2_frame_t *f = calloc(1, sizeof(vk_sgsr2_frame_t));
++    if (!f) return NULL;
++    /* The filter and addressing Qualcomm's reference gives each binding (gfx_vk_sgsr2.h). */
++    f->samplers.nearest_border = sgsr2_sampler(VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
++    f->samplers.nearest_edge = sgsr2_sampler(VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
++    f->samplers.linear_edge = sgsr2_sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
++    if (!f->samplers.nearest_border || !f->samplers.nearest_edge || !f->samplers.linear_edge) {
++        sgsr2_destroy_samplers(&f->samplers);
++        free(f);
++        return NULL;
++    }
++    return f;
++}
++
++static void sgsr2_ts_release(void);
++
++void vk_sgsr2_frame_destroy(vk_sgsr2_frame_t *f) {
++    if (!f) return;
++    sgsr2_frame_release_resources(f);
++    sgsr2_destroy_samplers(&f->samplers);
++    free(f);
++    sgsr2_ts_release();   /* the GPU timing's query pool too (the device is idle here, as above); timing on makes it again */
++}
++
++uint32_t vk_sgsr2_frame_rect_changes(const vk_sgsr2_frame_t *f) { return f ? f->rect_changes : 0; }
++
++void vk_sgsr2_frame_invalidate(vk_sgsr2_frame_t *f) {
++    if (f) {
++        f->history_valid = 0;
++        f->history_read = 0;
++    }
++}
++
++/* GPU time of each pass (DM_VK_SGSR2_TIMING): a timestamp before the convert pass and one after each pass (each pass's barrier
++ * included, BOTTOM_OF_PIPE: when all earlier work is done), in a ring of SGSR2_TS_SLOTS frames; a frame's results are read a few
++ * frames later without waiting (VK_QUERY_RESULT_WITH_AVAILABILITY_BIT), and a slot still pending skips the timing of a frame, never
++ * the frame. Every 5 s one line: median / p95 / max per pass. These are spans on the queue's timeline, not shader work alone. */
++enum { SGSR2_TS_SLOTS = 8, SGSR2_TS_PER = 5, SGSR2_TS_WIN = 256 };
++static struct {
++    int state;                 /* 0 not tried, 1 on, -1 unavailable */
++    VkQueryPool pool;
++    double period_ns; uint64_t mask;
++    unsigned next;             /* the next slot to use */
++    int pending[SGSR2_TS_SLOTS], passes[SGSR2_TS_SLOTS], age[SGSR2_TS_SLOTS];
++    float ms[4][SGSR2_TS_WIN]; int n[4];
++    float last[4]; int last_passes;
++    unsigned timed, skipped, lost;
++    struct timespec since;
++} g_ts;
++
++static void sgsr2_ts_release(void) {
++    if (g_ts.pool) vkDestroyQueryPool(V.dev, g_ts.pool, NULL);
++    memset(&g_ts, 0, sizeof g_ts);
++}
++
++static int sgsr2_ts_start(void) {
++    if (g_ts.state) return g_ts.state > 0;
++    g_ts.state = -1;
++    uint32_t qn = 0; vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, NULL);
++    VkQueueFamilyProperties qp[16]; if (qn > 16) qn = 16;
++    vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, qp);
++    uint32_t bits = V.qf < qn ? qp[V.qf].timestampValidBits : 0;
++    if (!bits || !(V.props.limits.timestampPeriod > 0.0f)) {
++        VKLOG("SGSR2: GPU timing unavailable (queue family %u: %u timestamp bits)", V.qf, bits);
++        return 0;
++    }
++    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, SGSR2_TS_SLOTS * SGSR2_TS_PER, 0};
++    if (vkCreateQueryPool(V.dev, &qi, NULL, &g_ts.pool)) { g_ts.pool = VK_NULL_HANDLE; VKLOG("SGSR2: GPU timing unavailable (query pool)"); return 0; }
++    g_ts.period_ns = V.props.limits.timestampPeriod;
++    g_ts.mask = bits >= 64 ? ~(uint64_t)0 : (((uint64_t)1 << bits) - 1);
++    clock_gettime(CLOCK_MONOTONIC, &g_ts.since);
++    g_ts.state = 1;
++    VKLOG("SGSR2: GPU timing on: %u-bit timestamps, %.3f ns a tick; a line every 5 s", bits, g_ts.period_ns);
++    return 1;
++}
++
++static int sgsr2_ts_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
++
++static void sgsr2_ts_collect(void) {
++    for (int s = 0; s < SGSR2_TS_SLOTS; s++) {
++        if (!g_ts.pending[s]) continue;
++        uint64_t r[SGSR2_TS_PER][2]; memset(r, 0, sizeof r);
++        int nq = g_ts.passes[s] + 1;
++        VkResult res = vkGetQueryPoolResults(V.dev, g_ts.pool, (uint32_t)(s * SGSR2_TS_PER), (uint32_t)nq, sizeof r, r, sizeof r[0],
++                                             VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
++        int ready = res == VK_SUCCESS;
++        for (int q = 0; q < nq; q++) if (!r[q][1]) ready = 0;
++        if (!ready) {
++            if (++g_ts.age[s] > 4 * SGSR2_TS_SLOTS) { g_ts.pending[s] = 0; g_ts.lost++; }   /* never submitted, or cut short */
++            continue;
++        }
++        for (int p = 0; p < g_ts.passes[s]; p++) {
++            float ms = (float)((double)((r[p + 1][0] - r[p][0]) & g_ts.mask) * g_ts.period_ns / 1.0e6);
++            g_ts.last[p] = ms;
++            if (g_ts.n[p] < SGSR2_TS_WIN) g_ts.ms[p][g_ts.n[p]++] = ms;
++        }
++        g_ts.last_passes = g_ts.passes[s];
++        g_ts.timed++;
++        g_ts.pending[s] = 0;
++    }
++    struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
++    double dt = (double)(now.tv_sec - g_ts.since.tv_sec) + (double)(now.tv_nsec - g_ts.since.tv_nsec) / 1.0e9;
++    if (dt < 5.0 || !g_ts.n[0]) return;
++    static const char *const name[4] = {"convert", "activate", "upscale", "rcas"};
++    char line[400]; int o = 0;
++    for (int p = 0; p < 4 && g_ts.n[p]; p++) {
++        int n = g_ts.n[p];
++        qsort(g_ts.ms[p], (size_t)n, sizeof(float), sgsr2_ts_cmp);
++        o += snprintf(line + o, sizeof line - (size_t)o, "%s%s %.2f / %.2f / %.2f", p ? ", " : "", name[p],
++                      g_ts.ms[p][n / 2], g_ts.ms[p][(n * 95) / 100 < n ? (n * 95) / 100 : n - 1], g_ts.ms[p][n - 1]);
++        if (o >= (int)sizeof line) break;
++    }
++    VKLOG("SGSR2 GPU time, ms, median / p95 / max of %d frames (each pass with the barrier after it): %s; slot busy %u, lost %u",
++          g_ts.n[0], line, g_ts.skipped, g_ts.lost);
++    memset(g_ts.n, 0, sizeof g_ts.n);
++    g_ts.skipped = g_ts.lost = 0;
++    g_ts.since = now;
++}
++
++int vk_sgsr2_timing_last(float ms[4]) {
++    if (ms) memcpy(ms, g_ts.last, sizeof g_ts.last);
++    return g_ts.last_passes;
++}
++
++int vk_sgsr2_process_frame(vk_sgsr2_frame_t *f, VkCommandBuffer cb,
++                           const vk_sgsr2_frame_inputs_t *in,
++                           VkImageView *scene_color_output) {
++    if (scene_color_output) *scene_color_output = VK_NULL_HANDLE;
++    if (!f || !cb || !in || !scene_color_output || !in->color || !in->depth ||
++        !f->samplers.nearest_edge || !in->render_width || !in->render_height ||
++        !in->display_width || !in->display_height) return 0;
++    if (!in->real_game_frame || !in->same_scene_inputs_valid ||
++        !(in->depth_is_normal_z ^ in->depth_reversed) || !in->camera_reprojection_valid) {
++        VKLOG("[RED] SGSR2 input gate: require a real game frame, matching scene color/depth, one known depth convention (normal or reverse Z), and validated camera reprojection");
++        return 0;
++    }
++    if (in->display_width < in->render_width || in->display_height < in->render_height)
++        return 0;
++    const uint32_t input_w = in->input_width ? in->input_width : in->render_width;
++    const uint32_t input_h = in->input_height ? in->input_height : in->render_height;
++    if (input_w < in->render_width || input_h < in->render_height) return 0;   /* the rectangle must fit in the textures */
++    if (!(in->pre_exposure > 0.0f && in->pre_exposure < 1000000.0f) ||
++        !(in->camera_fov_angle_hor > 0.01f && in->camera_fov_angle_hor < 20.0f) ||
++        !(in->camera_near > 0.0f && in->camera_near < 1000000.0f)) return 0;
++    float matrix_max_abs = 0.0f;
++    for (int row = 0; row < 4; row++) for (int col = 0; col < 4; col++) {
++        float value = in->clip_to_prev_clip[row][col];
++        if (!(value == value) || value > 1000000.0f || value < -1000000.0f) return 0;
++        float magnitude = value < 0.0f ? -value : value;
++        if (magnitude > matrix_max_abs) matrix_max_abs = magnitude;
++    }
++    if (matrix_max_abs < 0.00001f) return 0;
++    if (!vk_sgsr2_init()) return 0;
++
++    /* The render-resolution intermediates take the input textures' size, and each frame's rectangle fills their top-left: a game with
++     * dynamic resolution (DQXI: 1280x720 to 1600x900 of 1600x900, a new size every few frames) would otherwise get new images, and
++     * lose the history, at each change (test 6: 179 times in 90 s, frame work p90 from 25 ms to 110-160 ms). */
++    if (!f->resources_ready || f->render_width != input_w || f->render_height != input_h ||
++        f->display_width != in->display_width || f->display_height != in->display_height) {
++        if (!sgsr2_frame_allocate_resources(f, input_w, input_h, in->display_width, in->display_height)) return 0;
++        f->history_valid = 0;
++    }
++
++    sgsr2_image_t *all[] = {
++        &f->ycocg, &f->motion_depth_alpha, &f->motion_depth_clip_alpha,
++        &f->fallback_velocity, &f->luma_history[0], &f->luma_history[1],
++        &f->color_history[0], &f->color_history[1], &f->scene_output
++    };
++    /* From here commands can land in cb. The history counts as valid again only after all three
++     * passes were recorded: a partial frame (say convert recorded, activate refused) would otherwise
++     * leave a cleared or half-written history that the next frame reads as continuous. */
++    const int history_was_valid = f->history_valid;
++    f->history_valid = 0;
++
++    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
++        if (!sgsr2_image_prepare(cb, all[i])) return 0;
++    /* RCAS is optional all the way: without its pipeline or its image, or when a diagnostic picture is shown, the three passes run
++     * and their output is used; turning it on or off keeps the images and the history. */
++    int sharpen = in->sharpness > 0.0f && !in->debug_mode && vk_sgsr2_rcas_available() && !f->sharp_failed;
++    if (sharpen && !f->sharp_output.image && !sgsr2_image_create(&f->sharp_output, f->display_width, f->display_height, SGSR2_FORMAT_RGBA16)) {
++        f->sharp_failed = 1;
++        sharpen = 0;
++        VKLOG("SGSR2: the sharpening image could not be made: sharpening off, the three passes run");
++    }
++    if (!sharpen && f->sharp_output.image) sgsr2_image_release(&f->sharp_output);   /* deferred until the GPU is done with it */
++    if (sharpen && !sgsr2_image_prepare(cb, &f->sharp_output)) sharpen = 0;
++    int ts_slot = -1;
++    if (in->timing && sgsr2_ts_start()) {
++        sgsr2_ts_collect();
++        unsigned s = g_ts.next % SGSR2_TS_SLOTS;
++        if (g_ts.pending[s]) g_ts.skipped++;
++        else {
++            ts_slot = (int)s;
++            g_ts.next++;
++            vkCmdResetQueryPool(cb, g_ts.pool, s * SGSR2_TS_PER, SGSR2_TS_PER);
++        }
++    }
++
++    const int reset_history = !history_was_valid || in->reset_history;
++    if (!reset_history && (f->prev_rect_w != in->render_width || f->prev_rect_h != in->render_height)) {
++        f->rect_changes++;
++        if (!f->rect_change_logged) {
++            f->rect_change_logged = 1;
++            VKLOG("SGSR2: the render rectangle changed (dynamic resolution): %ux%u -> %ux%u of %ux%u; images and history kept",
++                  f->prev_rect_w, f->prev_rect_h, in->render_width, in->render_height, input_w, input_h);
++        }
++    }
++    if (reset_history) {
++        f->prev_rect_w = in->render_width;
++        f->prev_rect_h = in->render_height;
++        sgsr2_clear_u32(cb, &f->luma_history[0]);
++        sgsr2_clear_u32(cb, &f->luma_history[1]);
++        sgsr2_clear_f16(cb, &f->color_history[0]);
++        sgsr2_clear_f16(cb, &f->color_history[1]);
++        sgsr2_clear_f16(cb, &f->fallback_velocity);
++        vk_img_barrier_all(cb);
++        f->history_read = 0;
++    }
++
++    vk_sgsr2_params_t params;
++    memset(&params, 0, sizeof params);
++    params.render_size[0] = in->render_width;
++    params.render_size[1] = in->render_height;
++    params.display_size[0] = in->display_width;
++    params.display_size[1] = in->display_height;
++    params.viewport_size_inverse[0] = 1.0f / (float)in->render_width;
++    params.viewport_size_inverse[1] = 1.0f / (float)in->render_height;
++    params.display_size_rcp[0] = 1.0f / (float)in->display_width;
++    params.display_size_rcp[1] = 1.0f / (float)in->display_height;
++    params.input_size_inverse[0] = 1.0f / (float)input_w;
++    params.input_size_inverse[1] = 1.0f / (float)input_h;
++    params.alloc_size_rcp[0] = 1.0f / (float)f->render_width;
++    params.alloc_size_rcp[1] = 1.0f / (float)f->render_height;
++    params.prev_render_size[0] = f->prev_rect_w;
++    params.prev_render_size[1] = f->prev_rect_h;
++    params.depth_reversed = in->depth_reversed ? 1u : 0u;
++    params.jitter_offset[0] = in->jitter_offset[0];
++    params.jitter_offset[1] = in->jitter_offset[1];
++    params.prev_jitter_offset[0] = f->prev_jitter[0];
++    params.prev_jitter_offset[1] = f->prev_jitter[1];
++    f->prev_jitter[0] = in->jitter_offset[0];
++    f->prev_jitter[1] = in->jitter_offset[1];
++    memcpy(params.clip_to_prev_clip, in->clip_to_prev_clip, sizeof params.clip_to_prev_clip);
++    params.pre_exposure = in->pre_exposure;
++    params.camera_fov_angle_hor = in->camera_fov_angle_hor;
++    params.camera_near = in->camera_near;
++    params.min_lerp_contribution = in->min_lerp_contribution;
++    params.same_camera = in->same_camera;
++    params.reset = reset_history ? 1u : 0u;
++    params.sharpness = in->sharpness > 1.0f ? 1.0f : in->sharpness;
++    params.debug_mode = in->debug_mode > 4u ? 4u : in->debug_mode;
++
++    VkBuffer params_buffer = VK_NULL_HANDLE;
++    VkDeviceSize params_offset = 0;
++    vk_sgsr2_params_t *mapped = vk_scratch(sizeof params, sgsr2_ubo_alignment(),
++                                           &params_buffer, &params_offset);
++    if (!mapped || !params_buffer) return 0;
++    memcpy(mapped, &params, sizeof params);
++
++    const uint32_t history_read_index = f->history_read;
++    const uint32_t history_write_index = 1u - history_read_index;
++    VkImageView opaque = in->opaque_color ? in->opaque_color : in->color;
++    VkImageView velocity = (in->velocity && in->velocity_is_qcom_encoded)
++        ? in->velocity : f->fallback_velocity.view;
++    VkImageView previous_luma_history = f->luma_history[history_read_index].view;
++    VkImageView next_luma_history = f->luma_history[history_write_index].view;
++    VkImageView previous_color_history = f->color_history[history_read_index].view;
++    VkImageView next_color_history = f->color_history[history_write_index].view;
++    VkImageView ycocg_view = f->ycocg.view;
++    VkImageView motion_depth_view = f->motion_depth_alpha.view;
++    VkImageView motion_clip_view = f->motion_depth_clip_alpha.view;
++    VkImageView scene_output_view = f->scene_output.view;
++
++#define SGSR2_TS(i) do { if (ts_slot >= 0) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_ts.pool, (uint32_t)(ts_slot * SGSR2_TS_PER + (i))); } while (0)
++    if (ts_slot >= 0) { g_ts.pending[ts_slot] = 1; g_ts.passes[ts_slot] = sharpen ? 4 : 3; g_ts.age[ts_slot] = 0; }
++    SGSR2_TS(0);
++    if (!vk_sgsr2_dispatch_convert(cb, params_buffer, params_offset, &f->samplers,
++                                   opaque, in->color, in->depth, velocity,
++                                   ycocg_view, motion_depth_view,
++                                   in->render_width, in->render_height)) return 0;
++    SGSR2_TS(1);
++
++    if (!vk_sgsr2_dispatch_activate(
++            cb, params_buffer, params_offset, &f->samplers,
++            previous_luma_history, motion_depth_view, ycocg_view,
++            motion_clip_view, next_luma_history,
++            in->render_width, in->render_height)) return 0;
++    SGSR2_TS(2);
++
++    if (!vk_sgsr2_dispatch_upscale(
++            cb, params_buffer, params_offset, &f->samplers,
++            previous_color_history, motion_clip_view, ycocg_view,
++            next_color_history, scene_output_view,
++            in->display_width, in->display_height)) return 0;
++    SGSR2_TS(3);
++
++    /* The history is complete here: RCAS reads the output and writes its own image, never the history, and if it cannot be
++     * recorded the unsharpened output is used. */
++    f->history_read = history_write_index;
++    f->history_valid = 1;
++    f->prev_rect_w = in->render_width;
++    f->prev_rect_h = in->render_height;
++    f->out_sharp = sharpen && vk_sgsr2_dispatch_rcas(cb, params_buffer, params_offset, &f->samplers, scene_output_view,
++                                                     f->sharp_output.view, in->display_width, in->display_height);
++    if (f->out_sharp) SGSR2_TS(4);
++    else if (ts_slot >= 0) g_ts.passes[ts_slot] = 3;
++    if (sharpen && !f->out_sharp && !f->rcas_fail_logged) {
++        f->rcas_fail_logged = 1;
++        VKLOG("SGSR2: the RCAS pass could not be recorded: this frame unsharpened");
++    }
++#undef SGSR2_TS
++    *scene_color_output = f->out_sharp ? f->sharp_output.view : f->scene_output.view;
++    return 1;
++}
++
++VkImage vk_sgsr2_frame_output_image(const vk_sgsr2_frame_t *f) {
++    return f && f->resources_ready ? (f->out_sharp ? f->sharp_output.image : f->scene_output.image) : VK_NULL_HANDLE;
++}
++
++/* clip_to_prev = inverse(world_to_clip_now) x world_to_clip_before, as row vectors (Unreal Engine's FMatrix: translation in the
++ * last row), in double precision; its rows are what the convert shader's clipToPrevClip[0..3] take. Returns 0 for a singular or
++ * non-finite matrix. same_camera: 1 when the result is the identity within 1e-6. */
++int vk_sgsr2_clip_to_prev(const float now[16], const float before[16], float out[4][4], int *same_camera) {
++    double a[4][8];
++    for (int r = 0; r < 4; r++)
++        for (int k = 0; k < 8; k++) a[r][k] = k < 4 ? (double)now[r * 4 + k] : (k - 4 == r ? 1.0 : 0.0);
++    for (int col = 0; col < 4; col++) {
++        int p = col;
++        for (int r = col + 1; r < 4; r++) if (fabs(a[r][col]) > fabs(a[p][col])) p = r;
++        if (!(fabs(a[p][col]) > 1e-12)) return 0;
++        if (p != col) for (int k = 0; k < 8; k++) { double t = a[col][k]; a[col][k] = a[p][k]; a[p][k] = t; }
++        double piv = a[col][col];
++        for (int k = 0; k < 8; k++) a[col][k] /= piv;
++        for (int r = 0; r < 4; r++) if (r != col && a[r][col] != 0.0) {
++            double m = a[r][col];
++            for (int k = 0; k < 8; k++) a[r][k] -= m * a[col][k];
++        }
++    }
++    double dev = 0.0;
++    for (int r = 0; r < 4; r++)
++        for (int k = 0; k < 4; k++) {
++            double v = 0.0;
++            for (int j = 0; j < 4; j++) v += a[r][4 + j] * (double)before[j * 4 + k];
++            if (!(v == v) || v > 1e6 || v < -1e6) return 0;
++            out[r][k] = (float)v;
++            double e = fabs(v - (r == k ? 1.0 : 0.0)); if (e > dev) dev = e;
++        }
++    if (same_camera) *same_camera = dev < 1e-6;
++    return 1;
++}
+diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.h b/nxnative/dm/android/gfx_vk_sgsr2_frame.h
+new file mode 100644
+index 0000000..3b49be7
+--- /dev/null
++++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.h
+@@ -0,0 +1,72 @@
++#pragma once
++#include "gfx_vk_sgsr2.h"
++
++/* Inputs are the real DQXI scene targets from one completed game-render frame.
++ * All input image views must be 2D views in GENERAL layout and remain alive
++ * through submission completion; depth must be a depth-aspect-only view. The frame object owns
++ * the three samplers Qualcomm's reference uses (gfx_vk_sgsr2.h).
++ * opaque_color may be VK_NULL_HANDLE (then color is reused).
++ * velocity may be VK_NULL_HANDLE (then the internally-cleared zero velocity
++ * image selects SGSR2's depth/camera reprojection fallback).
++ */
++typedef struct {
++    VkImageView opaque_color;
++    VkImageView color;
++    VkImageView depth;
++    VkImageView velocity;
++    uint32_t render_width;            /* the rendered rectangle, from (0,0) of color and depth */
++    uint32_t render_height;
++    uint32_t input_width;             /* color/depth texture size when larger than the rectangle (0: the rectangle's) */
++    uint32_t input_height;
++    uint32_t display_width;
++    uint32_t display_height;
++    float jitter_offset[2];          /* in input pixels, [-0.5, 0.5] (Qualcomm: Halton sequence) */
++    float clip_to_prev_clip[4][4];   /* vec4[4] as consumed by Qualcomm GLSL */
++    float pre_exposure;
++    float camera_fov_angle_hor;      /* NOT an angle: tan(hfov / 2), or tan(vfov / 2) * w / h (Qualcomm README) */
++    float camera_near;
++    float min_lerp_contribution;
++    uint32_t same_camera;
++    uint32_t reset_history;           /* camera cut, first frame, or invalid history */
++    uint32_t real_game_frame;         /* must be 0 for no LSFG/interpolated frames */
++    uint32_t same_scene_inputs_valid; /* color/depth are proven to belong to this scene pass */
++    uint32_t depth_is_normal_z;       /* the depth convention, measured for this game: exactly one of these two is 1 */
++    uint32_t depth_reversed;          /* reverse-Z (far = 0, Unreal Engine 4's default): convert stores z as is (closeness) */
++    uint32_t camera_reprojection_valid;
++    uint32_t velocity_is_qcom_encoded; /* required only when velocity is non-null */
++    float sharpness;                  /* 0: none; 0-1: FSR 1's RCAS on the output, a fourth pass and one more display-size image */
++    uint32_t debug_mode;              /* 0: the picture; 1 change at the pixel, 2 change in the 4x4 around, 3 history weight, 4 history
++                                         vs this frame; shown instead of the picture, never in the history (no sharpening then) */
++    uint32_t timing;                  /* 1: GPU time of each pass, a log line every 5 s */
++} vk_sgsr2_frame_inputs_t;
++
++typedef struct vk_sgsr2_frame vk_sgsr2_frame_t;
++
++/* Persistent intermediates + ping-pong temporal histories. Call after Vulkan device init, on the replay thread. */
++vk_sgsr2_frame_t *vk_sgsr2_frame_create(void);
++/* Destroy only after the device is idle; the owned samplers are destroyed immediately. */
++void vk_sgsr2_frame_destroy(vk_sgsr2_frame_t *frame);
++void vk_sgsr2_frame_invalidate(vk_sgsr2_frame_t *frame);
++/* How many frames had a render rectangle other than the frame before's, with the history kept (dynamic resolution). */
++uint32_t vk_sgsr2_frame_rect_changes(const vk_sgsr2_frame_t *frame);
++
++/*
++ * Records all three SGSR2 compute stages and returns the display-resolution
++ * scene-color view. Invoke once per actual rendered game frame, never for an
++ * LSFG/interpolated frame. The caller must composite game UI after this result.
++ * Returns 1 when all three dispatches were recorded. 0 means the frame must not be used: when it
++ * is returned after the input checks, barriers, clears or a partial dispatch may already be in cb,
++ * and the temporal history is invalidated (the next frame starts with reset).
++ */
++int vk_sgsr2_process_frame(
++    vk_sgsr2_frame_t *frame, VkCommandBuffer cb,
++    const vk_sgsr2_frame_inputs_t *inputs,
++    VkImageView *scene_color_output);
++
++/* The last GPU times read (ms: convert, activate, upscale, rcas) and how many passes they cover (0: none yet); inputs.timing. */
++int vk_sgsr2_timing_last(float ms[4]);
++
++/* The image behind the last output view (TRANSFER_SRC, GENERAL layout), for a blit into the game's target. */
++VkImage vk_sgsr2_frame_output_image(const vk_sgsr2_frame_t *f);
++/* clip_to_prev = inverse(now) x before for row-vector world-to-clip matrices (Unreal Engine); 0 when singular or not finite. */
++int vk_sgsr2_clip_to_prev(const float now[16], const float before[16], float out[4][4], int *same_camera);
+diff --git a/nxnative/dm/android/graphics_android.c b/nxnative/dm/android/graphics_android.c
+index 1bf6b53..91b9bb5 100644
+--- a/nxnative/dm/android/graphics_android.c
++++ b/nxnative/dm/android/graphics_android.c
+@@ -13,11 +13,12 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
+-enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR };
++enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR, GP_SGSR2 };   // GP_SGSR2 last: the saved screen numbers keep their values
+ typedef struct {
+     int scale, aniso, replay, async, fps, threads, dyn_scale, gpu_turbo, adaptive_fps;
+     int frame_skip, present_filter, vsync_mode;
+     int fg_mode, fg_target, fg_flow;
++    int sg_on, sg_sharp, sg_jitter, sg_debug;   // SGSR 2 (temporal, in the replay; independent of LSFG): on, RCAS percent, jitter (0 off, 1 4x4, 2-4 Halton 8/16/32), debug picture 0-4
+ } graphics_choice;
+ enum { GRAPHICS_SETTINGS_VERSION = 2 };
+ static int write_graphics_settings(graphics_choice choice);
+@@ -30,6 +31,11 @@ static const char *const fg_mode_labels[] = {"Off", "1.5x", "2x", "3x"};
+ static const int fg_target_options[] = {0, 60, 90};
+ enum { FG_TARGET_N = (int)(sizeof fg_target_options / sizeof fg_target_options[0]) };
+ static const int fg_flow_options[] = {100, 75, 50, 25};
++static const int sg_sharp_options[] = {0, 25, 50, 80};
++static const char *const sg_sharp_labels[] = {"Off", "Light", "Medium", "Strong"};
++static const char *const sg_jitter_labels[] = {"Off", "4x4 path", "Halton 8", "Halton 16", "Halton 32"};
++static const char *const sg_debug_labels[] = {"Off", "Change (pixel)", "Change (4x4)", "History weight", "Frame vs history"};
++static int sg_sharp_idx(int v) { for (int i = 0; i < 4; i++) if (sg_sharp_options[i] == v) return i; return 0; }
+ static pthread_mutex_t g_gfx_mu = PTHREAD_MUTEX_INITIALIZER;
+ static _Atomic int g_gfx_on, g_gfx_hi = 2, g_gfx_ver;
+ static _Atomic int g_frame_skip, g_present_filter, g_vsync_mode;
+@@ -42,6 +48,8 @@ extern void vk_fg_set_dll(const char *path) __attribute__((weak));
+ extern int vk_fg_status(char *buf, size_t n) __attribute__((weak));
+ extern void dm_graphics_lsfg_import(void) __attribute__((weak));
+ extern int dm_drivers_lsfg_path(char *out, int cap) __attribute__((weak));
++extern void vk_sgsr2_set(int on, int sharp_pct, int jitter, int debug) __attribute__((weak));   // gfx_vk_exec_sgsr2.inc (absent in a headless build)
++extern int vk_sgsr2_status(char *buf, size_t n) __attribute__((weak));
+ static const char *const filter_labels[] = {
+     "Default (bilinear)", "Nearest neighbor", "Bicubic",
+     "AMD FidelityFX Super Resolution 1", "Snapdragon GSR 1 (SGSR 1)"
+@@ -117,6 +125,7 @@ static void gfx_apply_live(const graphics_choice *choice) {
+     atomic_store_explicit(&g_frame_skip, choice->frame_skip, memory_order_relaxed);
+     atomic_store_explicit(&g_present_filter, choice->present_filter, memory_order_relaxed);
+     if (vk_fg_set) vk_fg_set(choice->fg_mode, choice->fg_target, choice->fg_flow);
++    if (vk_sgsr2_set) vk_sgsr2_set(choice->sg_on, choice->sg_sharp, choice->sg_jitter, choice->sg_debug);   // live: the replay reads it at its next draw
+     if (choice->dyn_scale < 0) { if (g_gfx.has_base_dyn) setenv("DM_DYN_SCALE", g_gfx.base_dyn, 1); else unsetenv("DM_DYN_SCALE"); }
+     else if (choice->dyn_scale == 0) setenv("DM_DYN_SCALE", "0", 1);
+     else { char b[16]; snprintf(b, sizeof b, "0.%d", choice->dyn_scale); setenv("DM_DYN_SCALE", b, 1); }
+@@ -139,7 +148,8 @@ void dm_graphics_init(const char *root) {
+         .scale = 100,
+         .aniso = af && aniso_ok(atoi(af)) ? atoi(af) : 0,
+         .threads = 2,
+-        .fg_flow = 75
++        .fg_flow = 75,
++        .sg_sharp = 25
+     };
+     snprintf(g_gfx.path, sizeof g_gfx.path, "%s/graphics.settings", root);
+     g_gfx.lsfg_path[0] = 0;
+@@ -187,6 +197,10 @@ void dm_graphics_init(const char *root) {
+                 if (value == 0 || fg_target_idx(value) != 0) g_gfx.next.fg_target = value;
+             }
+             else if (sscanf(line, "fg_flow=%d", &value) == 1 && (value == 100 || value == 75 || value == 50 || value == 25)) g_gfx.next.fg_flow = value;
++            else if (sscanf(line, "sgsr2_sharp=%d", &value) == 1 && (value == 0 || sg_sharp_idx(value) != 0)) g_gfx.next.sg_sharp = value;
++            else if (sscanf(line, "sgsr2_jitter=%d", &value) == 1 && value >= 0 && value <= 4) g_gfx.next.sg_jitter = value;
++            else if (sscanf(line, "sgsr2_debug=%d", &value) == 1 && value >= 0 && value <= 4) g_gfx.next.sg_debug = value;
++            else if (sscanf(line, "sgsr2=%d", &value) == 1 && (value == 0 || value == 1)) g_gfx.next.sg_on = value;
+         }
+         int read_ok = !ferror(f);
+         if (fclose(f) != 0) read_ok = 0;
+@@ -256,8 +270,8 @@ static int write_graphics_settings(graphics_choice choice) {
+     char tmp[720]; snprintf(tmp, sizeof tmp, "%s.new", g_gfx.path);
+     FILE *f = fopen(tmp, "w");
+     if (!f) return 0;
+-    int ok = fprintf(f, "version=%d\nscene_scale=%d\nanisotropy=%d\nmultithread=%d\nasync_shaders=%d\nfps_limit=%d\nthread_priority=%d\ndyn_scale=%d\ngpu_turbo=%d\nadaptive_fps=%d\nframe_skip=%d\npresent_filter=%d\nvsync_mode=%d\nfg_mode=%d\nfg_target=%d\nfg_flow=%d\n",
+-                     GRAPHICS_SETTINGS_VERSION, choice.scale, choice.aniso, choice.replay, choice.async, choice.fps, choice.threads, choice.dyn_scale, choice.gpu_turbo, choice.adaptive_fps, choice.frame_skip, choice.present_filter, choice.vsync_mode, choice.fg_mode, choice.fg_target, choice.fg_flow) >= 0;
++    int ok = fprintf(f, "version=%d\nscene_scale=%d\nanisotropy=%d\nmultithread=%d\nasync_shaders=%d\nfps_limit=%d\nthread_priority=%d\ndyn_scale=%d\ngpu_turbo=%d\nadaptive_fps=%d\nframe_skip=%d\npresent_filter=%d\nvsync_mode=%d\nfg_mode=%d\nfg_target=%d\nfg_flow=%d\nsgsr2=%d\nsgsr2_sharp=%d\nsgsr2_jitter=%d\nsgsr2_debug=%d\n",
++                     GRAPHICS_SETTINGS_VERSION, choice.scale, choice.aniso, choice.replay, choice.async, choice.fps, choice.threads, choice.dyn_scale, choice.gpu_turbo, choice.adaptive_fps, choice.frame_skip, choice.present_filter, choice.vsync_mode, choice.fg_mode, choice.fg_target, choice.fg_flow, choice.sg_on, choice.sg_sharp, choice.sg_jitter, choice.sg_debug) >= 0;
+     if (fflush(f) || fsync(fileno(f))) ok = 0;
+     if (fclose(f)) ok = 0;
+     if (ok && rename(tmp, g_gfx.path) == 0) return 1;
+@@ -284,6 +298,7 @@ static int gfx_save(graphics_choice choice) {
+         g_gfx.active.fg_mode = choice.fg_mode;
+         g_gfx.active.fg_target = choice.fg_target;
+         g_gfx.active.fg_flow = choice.fg_flow;
++        g_gfx.active.sg_on = choice.sg_on; g_gfx.active.sg_sharp = choice.sg_sharp; g_gfx.active.sg_jitter = choice.sg_jitter; g_gfx.active.sg_debug = choice.sg_debug;
+         gfx_apply_live(&choice);
+         g_gfx.error[0] = 0;
+         pthread_mutex_unlock(&g_gfx_mu);
+@@ -298,7 +313,8 @@ void dm_graphics_open(void) {
+ void dm_graphics_back(void) {
+     pthread_mutex_lock(&g_gfx_mu);
+     int home = g_gfx.screen == GP_HOME;
+-    g_gfx.screen = g_gfx.screen == GP_FRAMEGEN ? GP_PRESENT
++    g_gfx.screen = g_gfx.screen == GP_SGSR2 ? GP_FRAMEGEN
++                 : g_gfx.screen == GP_FRAMEGEN ? GP_PRESENT
+                  : g_gfx.screen == GP_PRESENT ? GP_PERF
+                  : g_gfx.screen == GP_INFO ? g_gfx.info_return : GP_HOME;
+     g_gfx.ptr = -1;
+@@ -309,7 +325,7 @@ void dm_graphics_back(void) {
+ static int gfx_selectable(int row) {
+     if (row == OVM_ROWS - 1) return 1;
+     pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; pthread_mutex_unlock(&g_gfx_mu);
+-    if (screen == GP_HOME || screen == GP_PERF || screen == GP_FRAMEGEN) return row >= 1 && row <= 5;
++    if (screen == GP_HOME || screen == GP_PERF || screen == GP_FRAMEGEN || screen == GP_SGSR2) return row >= 1 && row <= 5;
+     if (screen == GP_PRESENT) return row == 1 || row == 2 || row == 3 || row == 5;
+     return (screen == GP_CLOSE || screen == GP_INFO) && row == 5;
+ }
+@@ -325,15 +341,22 @@ static void gfx_do(int row, int info, int direction) {
+     dm_haptics_android_tap();
+     pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; graphics_choice choice = g_gfx.next;
+     if (screen == GP_INFO) { g_gfx.page++; pthread_mutex_unlock(&g_gfx_mu); gfx_changed(); return; }
+-    if ((screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN) && row == 5) {
+-        if (info || screen == GP_FRAMEGEN) { g_gfx.info_return = screen; g_gfx.screen = GP_INFO; }
+-        else g_gfx.screen = screen == GP_HOME ? GP_PERF : screen == GP_PERF ? GP_PRESENT : GP_FRAMEGEN;
++    if ((screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN || screen == GP_SGSR2) && row == 5) {
++        if (info || screen == GP_SGSR2) { g_gfx.info_return = screen; g_gfx.screen = GP_INFO; }
++        else g_gfx.screen = screen == GP_HOME ? GP_PERF : screen == GP_PERF ? GP_PRESENT : screen == GP_PRESENT ? GP_FRAMEGEN : GP_SGSR2;
+         int highlight = g_gfx.screen == GP_INFO ? 6 : 1;
+         g_gfx.page = 0; g_gfx.ptr = -1;
+         pthread_mutex_unlock(&g_gfx_mu); atomic_store(&g_gfx_hi, highlight); gfx_changed(); return;
+     }
+     pthread_mutex_unlock(&g_gfx_mu);
+     if (screen == GP_CLOSE) { dm_graphics_finish(); return; }
++    if (screen == GP_SGSR2) {
++        if (row == 1) choice.sg_on = !choice.sg_on;
++        else if (row == 2) choice.sg_sharp = sg_sharp_options[(sg_sharp_idx(choice.sg_sharp) + (direction < 0 ? 3 : 1)) % 4];
++        else if (row == 3) choice.sg_jitter = (choice.sg_jitter + (direction < 0 ? 4 : 1)) % 5;
++        else if (row == 4) choice.sg_debug = (choice.sg_debug + (direction < 0 ? 4 : 1)) % 5;
++        gfx_save(choice); return;
++    }
+     if (screen == GP_FRAMEGEN) {
+         if (row == 1) choice.fg_mode = fg_mode_options[(fg_mode_idx(choice.fg_mode) + (direction < 0 ? 3 : 1)) % 4];
+         else if (row == 2) choice.fg_target = fg_target_options[(fg_target_idx(choice.fg_target) + (direction < 0 ? FG_TARGET_N - 1 : 1)) % FG_TARGET_N];
+@@ -413,6 +436,13 @@ void dm_graphics_command(int row, int value, int secondary) {
+         else if (row == 4) { dm_haptics_android_tap(); if (dm_graphics_lsfg_import) dm_graphics_lsfg_import(); return; }
+         else if (row == 5) { gfx_info(); return; }
+         else return;
++    } else if (screen == GP_SGSR2) {
++        if (row == 1 && value <= 1) choice.sg_on = value;
++        else if (row == 2 && value <= 3) choice.sg_sharp = sg_sharp_options[value];
++        else if (row == 3 && value <= 4) choice.sg_jitter = value;
++        else if (row == 4 && value <= 4) choice.sg_debug = value;
++        else if (row == 5) { gfx_info(); return; }
++        else return;
+     } else return;
+     dm_haptics_android_tap(); gfx_save(choice);
+ }
+@@ -457,10 +487,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+     memset(rows, 0, sizeof(ov_srow) * OVM_ROWS);
+     pthread_mutex_lock(&g_gfx_mu); GFX_ROW(6, OVS_BACK, "Back");
+     int screen = g_gfx.screen;
+-    if (view && (screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN)) {
+-        static const int screens[] = {GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN};
+-        static const char *const sections[] = {"Rendering", "Performance", "Presentation options", "Frame generation (LSFG)"};
+-        view->count = 4;
++    if (view && (screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN || screen == GP_SGSR2)) {
++        static const int screens[] = {GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_SGSR2};
++        static const char *const sections[] = {"Rendering", "Performance", "Presentation options", "Frame generation (LSFG)", "SGSR 2 (temporal upscaler)"};
++        view->count = 5;
+         if (view->index >= 0 && view->index < view->count) {
+             screen = screens[view->index];
+             view->section = sections[view->index];
+@@ -568,15 +598,40 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+             snprintf(rows[5].right, sizeof rows[5].right, "%s",
+                      fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Import Lossless.dll"));
+         } else {
+-            GFX_ROW(5, OVS_BUTTON, "Rendering info"); snprintf(rows[5].right, sizeof rows[5].right, ">");
++            GFX_ROW(5, OVS_BUTTON, "SGSR 2 (temporal upscaler)"); snprintf(rows[5].right, sizeof rows[5].right, ">");
+         }
++    } else if (screen == GP_SGSR2) {
++        char sg_st[96] = "";
++        int st = vk_sgsr2_status ? vk_sgsr2_status(sg_st, sizeof sg_st) : -1;
++        if (!vk_sgsr2_status) snprintf(sg_st, sizeof sg_st, "Unavailable in this build");
++        GFX_ROW(0, OVS_TITLE, "SGSR 2 (temporal upscaler)");
++        snprintf(rows[0].right, sizeof rows[0].right, "%s", st == 1 ? "Active" : st == 2 ? "Waiting" : st < 0 ? "N/A" : "Live");
++        GFX_ROW(1, OVS_CHOICE, "SGSR 2");
++        rows[1].option_count = 2; rows[1].value = g_gfx.next.sg_on ? 1 : 0;
++        snprintf(rows[1].options[0], sizeof rows[1].options[0], "Off"); snprintf(rows[1].options[1], sizeof rows[1].options[1], "On");
++        snprintf(rows[1].right, sizeof rows[1].right, "%s", rows[1].options[rows[1].value]);
++        GFX_ROW(2, OVS_CHOICE, "Sharpening (RCAS)");
++        rows[2].option_count = 4; rows[2].value = sg_sharp_idx(g_gfx.next.sg_sharp);
++        for (int i = 0; i < 4; i++) snprintf(rows[2].options[i], sizeof rows[2].options[i], "%s", sg_sharp_labels[i]);
++        snprintf(rows[2].right, sizeof rows[2].right, "%s", rows[2].options[rows[2].value]);
++        GFX_ROW(3, OVS_CHOICE, "Sub-pixel jitter");
++        rows[3].option_count = 5; rows[3].value = g_gfx.next.sg_jitter >= 0 && g_gfx.next.sg_jitter <= 4 ? g_gfx.next.sg_jitter : 0;
++        for (int i = 0; i < 5; i++) snprintf(rows[3].options[i], sizeof rows[3].options[i], "%s", sg_jitter_labels[i]);
++        snprintf(rows[3].right, sizeof rows[3].right, "%s", rows[3].options[rows[3].value]);
++        GFX_ROW(4, OVS_CHOICE, "Debug view");
++        rows[4].option_count = 5; rows[4].value = g_gfx.next.sg_debug >= 0 && g_gfx.next.sg_debug <= 4 ? g_gfx.next.sg_debug : 0;
++        for (int i = 0; i < 5; i++) snprintf(rows[4].options[i], sizeof rows[4].options[i], "%s", sg_debug_labels[i]);
++        snprintf(rows[4].right, sizeof rows[4].right, "%s", rows[4].options[rows[4].value]);
++        GFX_ROW(5, OVS_BUTTON, "Rendering info");
++        snprintf(rows[5].right, sizeof rows[5].right, "%s", view ? sg_st : ">");
+     } else if (screen == GP_CLOSE) {
+         GFX_ROW(0, OVS_TITLE, "Apply on next launch?"); GFX_ROW(1, OVS_NOTE, "Save your game before closing."); GFX_ROW(2, OVS_NOTE, "Unsaved progress will be lost.");
+         GFX_ROW(3, OVS_NOTE, "Scene resolution stays native 1x."); GFX_ROW(4, OVS_NOTE, "Recovery: app icon > Default graphics or Profile defaults.");
+         GFX_ROW(5, OVS_BUTTON, "Close game"); GFX_ROW(6, OVS_BACK, "Cancel");
+     } else {
+-        char text[2000], fg_st[160] = "";
++        char text[2000], fg_st[160] = "", sg_st[96] = "";
+         if (vk_fg_status) vk_fg_status(fg_st, sizeof fg_st);
++        if (vk_sgsr2_status) vk_sgsr2_status(sg_st, sizeof sg_st); else snprintf(sg_st, sizeof sg_st, "Unavailable in this build");
+         if (screen == GP_ERROR) snprintf(text, sizeof text, "%s", g_gfx.error);
+         else snprintf(text, sizeof text,
+             "Vulkan caches pipelines on disk.\nScene resolution stays native 1x.\n"
+@@ -584,8 +639,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+             "Screen scaling filter includes Bilinear, Nearest, Bicubic, AMD FSR 1 and Qualcomm SGSR 1.\n"
+             "Import Lossless.dll for 1.5x, 2x or 3x frame generation.\n"
+             "Limit generated output to 60 or 90 FPS, or use the multiplier alone.\n"
+-            "LSFG status: %s\n%s",
+-            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"), g_gfx.runtime);
++            "LSFG status: %s\n"
++            "SGSR 2 replaces the game's own upscale with Qualcomm's temporal upscaler (depth and camera reprojection). It runs before the HUD and before LSFG, and is independent of both.\n"
++            "SGSR 2 status: %s\n%s",
++            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"), sg_st, g_gfx.runtime);
+         char lines[48][80]; int n = gfx_lines(text, lines, 48), pages = (n + 3) / 4; if (pages < 1) pages = 1;
+         int page = dm_menu_slice(view, &g_gfx.page, pages);
+         GFX_ROW(0, OVS_TITLE, "%s", screen == GP_ERROR ? "Rendering error" : "Rendering information"); snprintf(rows[0].right, sizeof rows[0].right, "%d/%d", page + 1, pages);
+diff --git a/nxnative/dm/android/shaders/sgsr2_activate.comp b/nxnative/dm/android/shaders/sgsr2_activate.comp
+new file mode 100644
+index 0000000..8f52750
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_activate.comp
+@@ -0,0 +1,231 @@
++#version 320 es
++
++//============================================================================================================
++//
++//
++//                  Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
++//                              SPDX-License-Identifier: BSD-3-Clause
++//
++//============================================================================================================
++
++#define REQUEST_NDC_Y_UP
++#define EPSILON 1.19e-07f
++
++float DecodeColorY(uint sample32)
++{
++	uint x11 = sample32 >> 21u;
++	return float(x11) * (1.0 / 2047.5);
++}
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp usampler2D PrevLumaHistory;
++layout(set = 0, binding = 2) uniform mediump sampler2D MotionDepthAlphaBuffer;
++layout(set = 0, binding = 3) uniform highp usampler2D YCoCgColor;
++layout(set = 0, binding = 4, rgba16f) uniform writeonly mediump image2D MotionDepthClipAlphaBuffer;
++layout(set = 0, binding = 5, r32ui) uniform writeonly highp uimage2D LumaHistory;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 InViewportSizeInverse;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 padding1;
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;        // convert only
++    uint                 padding2;
++    vec2                 allocSizeRcp;         // 1 / the intermediates' size: the render rectangle fills their top-left renderSize
++    uvec2                prevRenderSize;       // the previous frame's rectangle (dynamic resolution), for PrevLumaHistory
++    vec2                 prevJitterOffset;     // the previous frame's jitterOffset, in its input pixels
++} params;
++
++// An intermediate's uv for uv over a rectangle of 'size' pixels at its top-left. The coordinate is kept half a texel plus a margin
++// inside the rectangle, so a bilinear tap or a 2x2 gather never reaches a texel past it (left from a larger rectangle): that is
++// what CLAMP_TO_EDGE gave when the images were exactly the rectangle's size.
++vec2 RectUV(vec2 uv, vec2 size)
++{
++    return min(uv * size, size - vec2(0.515625)) * params.allocSizeRcp;
++}
++
++// The previous frame's luma at texel t of its rectangle (0: none was stored there).
++float PrevLuma(ivec2 t)
++{
++    t = clamp(t, ivec2(0), ivec2(params.prevRenderSize) - ivec2(1));
++    return unpackHalf2x16(texelFetch(PrevLumaHistory, t, 0).x >> 16u).x;
++}
++
++// How far luma l lies from the previous frame's luma interpolated at q (its pixel coordinates, a texel's centre at an integer),
++// less a quarter of the range of the texels interpolated: the one texel when q falls on it, the two or four between which q falls
++// otherwise. -1 when none of them has a luma.
++float FootprintDistance(vec2 q, float l)
++{
++    vec2 base = floor(q + 1.0 / 128.0);
++    vec2 f = max(q - base, vec2(0.0));
++    ivec2 extent = ivec2(greaterThan(f, vec2(1.0 / 64.0)));
++    float lo = 2.0, hi = -1.0, sum = 0.0, weight = 0.0;
++    for (int y = 0; y <= extent.y; y++) {
++        for (int x = 0; x <= extent.x; x++) {
++            float p = PrevLuma(ivec2(base) + ivec2(x, y));
++            if (p != 0.0) {
++                float w = (extent.x == 0 ? 1.0 : (x == 0 ? 1.0 - f.x : f.x)) * (extent.y == 0 ? 1.0 : (y == 0 ? 1.0 - f.y : f.y));
++                lo = min(lo, p);
++                hi = max(hi, p);
++                sum += w * p;
++                weight += w;
++            }
++        }
++    }
++    if (hi < 0.0 || weight <= 0.0) return -1.0;
++    return max(0.0, abs(l - sum / weight) - 0.25 * (hi - lo));
++}
++
++void main()
++{
++    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, params.renderSize))) return;
++    ivec2 sampleOffset[4] = ivec2[4](
++        ivec2(-1, -1),
++        ivec2(-1, +0),
++        ivec2(+0, -1),
++        ivec2(+0, +0)
++        );
++
++    uvec4 InputInfo_ViewportMin = uvec4(0, 0, 0, 0);   ////TODO
++    uvec2 InputPos = InputInfo_ViewportMin.xy + gl_GlobalInvocationID.xy;
++
++    vec2 ViewportUV = (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) * params.InViewportSizeInverse;
++    vec2 renderSize = vec2(params.renderSize);
++    // upstream: textureGather(YCoCgColor, ViewportUV + 0.5 * InViewportSizeInverse).w, the (0,0) texel of the gather at this
++    // pixel's bottom-right corner: this pixel itself
++    uint luma_reference32 = texelFetch(YCoCgColor, ivec2(gl_GlobalInvocationID.xy), 0).x;
++    float luma_reference = DecodeColorY(luma_reference32);
++
++	vec4 mda = texelFetch(MotionDepthAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), 0).xyzw; //motion depth alpha
++	float depth = mda.z;
++	bool badreproj = mda.w < 0.0;   // convert: no usable reprojection here
++	float alphamask = max(mda.w, 0.0);
++	vec2 motion = mda.xy;
++
++ #ifdef REQUEST_NDC_Y_UP
++    vec2 PrevUV = vec2(-0.5f * motion.x + ViewportUV.x, 0.5f * motion.y + ViewportUV.y);
++ #else
++    vec2 PrevUV = vec2(-0.5f * motion.x + ViewportUV.x, -0.5f * motion.y + ViewportUV.y);
++ #endif
++    float depthclip = badreproj ? 1.0 : 0.0;   // no reprojection: changed, and the luma history is not carried (enable below)
++
++    if (!badreproj && depth > 1.0e-05f) {   // not the sky (depth: closeness to the camera, 0 at infinity; convert)
++        vec2 Prevf_sample = PrevUV * vec2(params.renderSize) - 0.5f;
++        vec2 Prevfrac = Prevf_sample - floor(Prevf_sample);
++        float OneMinusPrevfacx = 1.0 - Prevfrac.x;
++
++        float Bilinweights[4] = float[4](
++            OneMinusPrevfacx - OneMinusPrevfacx * Prevfrac.y,
++            Prevfrac.x - Prevfrac.x * Prevfrac.y,
++            OneMinusPrevfacx * Prevfrac.y,
++            Prevfrac.x * Prevfrac.y
++            );
++
++        float diagonal_length = length(vec2(params.renderSize));
++        float Wdepth = 0.0;
++        float Wsum = 0.0;
++        float Ksep = 1.37e-05f;
++        float Kfov = params.cameraFovAngleHor;
++        float Ksep_Kfov_diagonal = Ksep * Kfov * diagonal_length;
++        for (int index = 0; index < 4; index+=2){
++            vec4 gPrevdepth = textureGatherOffset(MotionDepthAlphaBuffer, RectUV(PrevUV, renderSize), sampleOffset[index], 2);
++            float tdepth1 = max(gPrevdepth.x, gPrevdepth.y);   // upstream: min, the nearest of normal-Z depths
++            float tdepth2 = max(gPrevdepth.z, gPrevdepth.w);
++            float fPrevdepth = max(tdepth1, tdepth2);
++
++            float Depthsep = Ksep_Kfov_diagonal * max(fPrevdepth, depth);   // upstream: (1 - min(fPrevdepth, depth))
++            float weight = Bilinweights[index];
++            Wdepth += clamp(Depthsep / (abs(fPrevdepth - depth) + EPSILON), 0.0, 1.0) * weight;
++
++            vec2 gPrevdepth2 = textureGatherOffset(MotionDepthAlphaBuffer, RectUV(PrevUV, renderSize), sampleOffset[index + int(1)], 2).zw;
++            fPrevdepth = max(max(gPrevdepth2.x, gPrevdepth2.y), tdepth2);
++            Depthsep = Ksep_Kfov_diagonal * max(fPrevdepth, depth);
++            weight = Bilinweights[index + int(1)];
++            Wdepth += clamp(Depthsep / (abs(fPrevdepth - depth) + EPSILON), 0.0, 1.0) * weight;
++        }
++        depthclip = clamp(1.0f - Wdepth, 0.0, 1.0);
++    }
++
++    vec2 current_luma_diff;
++    // upstream: textureGather(PrevLumaHistory, PrevUV, 0).w, the (0,0) texel of the 2x2 at PrevUV, in the previous frame's rectangle
++    // (CLAMP_TO_EDGE at its border, as when the image was its size)
++    vec2 prevSize = vec2(params.prevRenderSize);
++    ivec2 prevTexel = clamp(ivec2(floor(PrevUV * prevSize - 0.5)), ivec2(0), ivec2(params.prevRenderSize) - ivec2(1));
++    uint prev_luma_diff_pack = texelFetch(PrevLumaHistory, prevTexel, 0).x;
++    vec2 prev_luma_diff;
++    prev_luma_diff.x = unpackHalf2x16(prev_luma_diff_pack >> 16u).x;
++    prev_luma_diff.y = unpackHalf2x16((prev_luma_diff_pack & uint(0xFFFF))).x;
++
++    bool enable = false;
++    if (depthclip + float(params.reset) < 0.1)
++    {
++        enable = (all(greaterThanEqual(PrevUV, vec2(0.0))) && all(lessThanEqual(PrevUV, vec2(1.0))));
++    }
++    float luma_diff = luma_reference - prev_luma_diff.x;
++    if (!enable)
++    {
++        current_luma_diff.x = 0.0;
++        current_luma_diff.y = 0.0;
++    }else{
++        current_luma_diff.x = luma_reference;
++        current_luma_diff.y = (prev_luma_diff.y != 0.0f) ? ((sign(luma_diff) == sign(prev_luma_diff.y)) ? (sign(luma_diff) * min(abs(prev_luma_diff.y), abs(luma_diff))) : prev_luma_diff.y) : luma_diff;
++    }
++
++    alphamask = floor(alphamask) + 0.5f * float((current_luma_diff.x != 0.0f) && (abs(current_luma_diff.y) != abs(luma_diff)));
++    uint pack = (packHalf2x16(vec2(current_luma_diff.x, 0.0)) << 16u) | packHalf2x16(vec2(current_luma_diff.y, 0.0));
++    imageStore(LumaHistory, ivec2(gl_GlobalInvocationID.xy), uvec4(pack));
++    // Without motion vectors (DQXI has none) nothing tells SGSR2 that a character moved on its own (turning its head, an arm, with
++    // the camera still): the history accepts last frame's face as long as it fits the neighbourhood's colours, and it trails. This
++    // pixel's luma is compared with last frame's at two places: where the camera's reprojection puts it, and at the same place (the
++    // history a character the camera follows has, as in the upscale pass). At each, last frame's sample positions need not be this
++    // frame's: the jitter moves them (jitterOffset: the content at a pixel's centre is the scene at centre - jitterOffset, in this
++    // frame's input pixels), and the camera's reprojection falls between texels. So the luma is compared with last frame's
++    // interpolated between the texels around that place, less a quarter of their range (an edge or a texture the jitter moved does
++    // not interpolate exactly): the jitter alone does not count as a change. Their whole range, tried first, let more of a moving
++    // character's changes through (image lab, "anim": 4.5 against 4.1). A pixel no place explains is marked changed: it goes to the
++    // upscale pass as depthclip, which cuts its history and tightens its clamp there, and is not stored (the luma history and its
++    // enable test stay as they were). The camera's reprojection is up to a pixel off once the camera moves (depth at the pixel's
++    // centre, the scenery's own parallax): then a change within this pixel's 3x3 luma range is not counted at that place, or the
++    // scenery would lose its history and shimmer as the camera turns.
++    float changed = 0.0;
++    if (params.reset == 0u) {
++        vec2 unjittered = params.jitterOffset * params.InViewportSizeInverse;
++        vec2 prevJitter = params.prevJitterOffset - 0.5;
++        float distance_camera = -1.0, tolerance_camera = 0.003;
++        if (all(greaterThanEqual(PrevUV, vec2(0.0))) && all(lessThanEqual(PrevUV, vec2(1.0)))) {
++            distance_camera = FootprintDistance((PrevUV - unjittered) * prevSize + prevJitter, luma_reference);
++            float motion_px = length(motion * renderSize * 0.5);
++            if (distance_camera >= 0.0 && motion_px > 0.0) {
++                float lmin = luma_reference, lmax = luma_reference;
++                for (int dy = -1; dy <= 1; dy++) {
++                    for (int dx = -1; dx <= 1; dx++) {
++                        ivec2 q = clamp(ivec2(gl_GlobalInvocationID.xy) + ivec2(dx, dy), ivec2(0), ivec2(params.renderSize) - ivec2(1));
++                        float l = DecodeColorY(texelFetch(YCoCgColor, q, 0).x);
++                        lmin = min(lmin, l);
++                        lmax = max(lmax, l);
++                    }
++                }
++                tolerance_camera += min(motion_px, 1.0) * (lmax - lmin);
++            }
++        }
++        float distance_still = FootprintDistance((ViewportUV - unjittered) * prevSize + prevJitter, luma_reference);
++        // the same place when it is clearly the closer one (a character the camera follows: the camera's place, with its wider
++        // tolerance, would explain its own changes too)
++        float unexplained = 1.0e4;
++        if (distance_still >= 0.0 && (distance_camera < 0.0 || distance_still < 0.5 * distance_camera)) unexplained = distance_still - 0.003;
++        else if (distance_camera >= 0.0) unexplained = distance_camera - tolerance_camera;
++        if (unexplained < 1.0e4) changed = clamp(unexplained * 300.0, 0.0, 1.0);
++    }
++    imageStore(MotionDepthClipAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), vec4(motion, max(depthclip, changed), alphamask));
++}
+diff --git a/nxnative/dm/android/shaders/sgsr2_convert.comp b/nxnative/dm/android/shaders/sgsr2_convert.comp
+new file mode 100644
+index 0000000..d001c85
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_convert.comp
+@@ -0,0 +1,143 @@
++#version 320 es
++
++//============================================================================================================
++//
++//
++//                  Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
++//                              SPDX-License-Identifier: BSD-3-Clause
++//
++//============================================================================================================
++
++#define REQUEST_NDC_Y_UP
++
++vec2 decodeVelocityFromTexture(vec2 ev) {
++    const float inv_div = 1.0f / (0.499f * 0.5f);
++    vec2 dv;
++    dv.xy = ev.xy * inv_div - 32767.0f / 65535.0f * inv_div;
++    //dv.z = uintBitsToFloat((uint(round(ev.z * 65535.0f)) << 16) | uint(round(ev.w * 65535.0f)));
++    return dv;
++}
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D InputOpaqueColor;
++layout(set = 0, binding = 2) uniform highp sampler2D InputColor;
++layout(set = 0, binding = 3) uniform highp sampler2D InputDepth;
++layout(set = 0, binding = 4) uniform highp sampler2D InputVelocity;
++layout(set = 0, binding = 5, r32ui) uniform writeonly highp uimage2D YCoCgColor;
++layout(set = 0, binding = 6, rgba16f) uniform writeonly mediump image2D MotionDepthAlphaBuffer;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 ViewportSizeInverse;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 inputSizeInverse;     // 1 / the input textures' size: the scene may fill only their top-left renderSize
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;        // 1: reverse-Z device depth (far = 0), as Unreal Engine 4 writes it
++    uint                 padding2;
++} params;
++
++void main()
++{
++    mediump float h0 = params.preExposure;
++    vec2 ViewportSizeInverse = params.ViewportSizeInverse.xy;
++    uvec2 InputPos = gl_GlobalInvocationID.xy;
++    if (any(greaterThanEqual(InputPos, params.renderSize))) return;
++
++    // Sampling in the input textures' space; screen position in the render rectangle's (renderSize).
++    vec2 inSizeInv = params.inputSizeInverse;
++    vec2 gatherCoord = vec2(gl_GlobalInvocationID.xy) * inSizeInv;
++    vec2 gatherMax = vec2(params.renderSize - uvec2(1u)) * inSizeInv;   // keep 2x2 footprints inside the rectangle
++    vec2 ViewportUV = (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) * ViewportSizeInverse;
++    bool reversed = params.depthReversed != 0u;
++
++    //derived from ffx_fsr2_reconstruct_dilated_velocity_and_previous_depth.h
++    //FindNearestDepth
++
++    ivec2 InputPosBtmRight = min(ivec2(params.renderSize) - ivec2(1), ivec2(1) + ivec2(gl_GlobalInvocationID.xy));
++    float NearestZ = texelFetch(InputDepth, InputPosBtmRight, 0).x;
++    vec4 topleft = textureGather(InputDepth, gatherCoord, 0);
++    vec2 v11 = vec2(inSizeInv.x, 0.0);
++    vec2 topRight = textureGather(InputDepth, min(gatherCoord + v11, gatherMax), 0).yz;
++    vec2 v13 = vec2(0.0, inSizeInv.y);
++    vec2 bottomLeft = textureGather(InputDepth, min(gatherCoord + v13, gatherMax), 0).xy;
++
++    // the nearest depth of the 3x3 neighbourhood: the smallest value, or with reverse-Z the largest
++    if (reversed) {
++        NearestZ = max(max(max(topleft.x, topleft.y), max(topleft.z, topleft.w)), NearestZ);
++        NearestZ = max(max(topRight.x, topRight.y), NearestZ);
++        NearestZ = max(max(bottomLeft.x, bottomLeft.y), NearestZ);
++    } else {
++        NearestZ = min(min(min(topleft.x, topleft.y), min(topleft.z, topleft.w)), NearestZ);
++        NearestZ = min(min(topRight.x, topRight.y), NearestZ);
++        NearestZ = min(min(bottomLeft.x, bottomLeft.y), NearestZ);
++    }
++
++    //refer to ue/fsr2 PostProcessFFX_FSR2ConvertVelocity.usf, and using nearest depth for dilated motion
++
++    vec4 EncodedVelocity = texelFetch(InputVelocity, ivec2(gl_GlobalInvocationID.xy), 0);
++
++    vec2 motion;
++    bool badreproj = false;
++    if (EncodedVelocity.x > 0.0)
++    {
++        motion = decodeVelocityFromTexture(EncodedVelocity.xy);
++    }
++    else
++    {
++#ifdef REQUEST_NDC_Y_UP
++        vec2 ScreenPos = vec2(2.0f * ViewportUV.x - 1.0f, 1.0f - 2.0f * ViewportUV.y);
++#else
++        vec2 ScreenPos = vec2(2.0f * ViewportUV - 1.0f);
++#endif
++        vec3 Position = vec3(ScreenPos, NearestZ);    //this_clip
++        vec4 PreClip = params.clipToPrevClip[3] + ((params.clipToPrevClip[2] * Position.z) + ((params.clipToPrevClip[1] * ScreenPos.y) + (params.clipToPrevClip[0] * ScreenPos.x)));
++        // No reprojection where the previous camera's w is not positive or the result is huge or not finite (a point behind the
++        // previous camera: a large turn between two frames, or the sky at reverse-Z's z = 0 under one): no motion, and alpha -1
++        // tells activate, which marks the pixel changed (its history cut) and stores the alpha as 0. Elsewhere unchanged.
++        if (PreClip.w > 1.0e-6 && all(lessThan(abs(PreClip.xy), vec2(1.0e4 * PreClip.w)))) motion = Position.xy - PreClip.xy / PreClip.w;
++        else { motion = vec2(0.0); badreproj = true; }
++    }
++
++    ////////////compute luma
++    mediump vec3 Colorrgb = texelFetch(InputColor, ivec2(InputPos), 0).xyz;
++
++    ///simple tonemap
++    Colorrgb /= vec3(max(max(Colorrgb.x, Colorrgb.y), Colorrgb.z) + h0);
++
++    vec3 Colorycocg;
++    Colorycocg.x = 0.25 * (Colorrgb.x + 2.0 * Colorrgb.y + Colorrgb.z);
++    Colorycocg.y = clamp(0.5 * Colorrgb.x + 0.5 - 0.5 * Colorrgb.z, 0.0, 1.0);
++    Colorycocg.z = clamp(Colorycocg.x + Colorycocg.y - Colorrgb.x, 0.0, 1.0);
++
++    //now color YCoCG all in the range of [0,1]
++    uint x11 = uint(Colorycocg.x * 2047.5);
++    uint y11 = uint(Colorycocg.y * 2047.5);
++    uint z10 = uint(Colorycocg.z * 1023.5);
++
++    mediump vec3 Colorprergb = texelFetch(InputOpaqueColor, ivec2(InputPos), 0).xyz;
++
++    ///simple tonemap
++    Colorprergb /= max(max(Colorprergb.x, Colorprergb.y), Colorprergb.z) + h0;
++    mediump vec3 delta = abs(Colorrgb - Colorprergb);
++    mediump float alpha_mask = max(delta.x, max(delta.y, delta.z));
++    alpha_mask = (0.35f * 1000.0f) * alpha_mask;
++
++    imageStore(YCoCgColor, ivec2(gl_GlobalInvocationID.xy), uvec4(((x11 << 21u) | (y11 << 10u)) | z10));
++
++    // activate gets the depth as closeness to the camera, 0 at infinity: reverse-Z's own z (normal-Z: 1 - z). In this 16-bit
++    // float, reverse-Z's z keeps 11 bits at any distance; upstream's 1 - z (normal-Z's convention, far = 1) had a step of 1/2048
++    // near 1: with near 3 (DQXI) that is half the depth at 30 m, and a ground going into the distance came out in steps, each a
++    // depth edge to activate's clip (the history cut along lines across the scenery).
++    mediump vec4 v29 = vec4(motion, reversed ? NearestZ : 1.0 - NearestZ, badreproj ? -1.0 : alpha_mask);
++    imageStore(MotionDepthAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), v29);
++}
+diff --git a/nxnative/dm/android/shaders/sgsr2_rcas.comp b/nxnative/dm/android/shaders/sgsr2_rcas.comp
+new file mode 100644
+index 0000000..9dc5b47
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_rcas.comp
+@@ -0,0 +1,75 @@
++#version 320 es
++
++//============================================================================================================
++//
++// Optional sharpening of SGSR2's output (DM_VK_SGSR2_SHARP): RCAS, robust contrast-adaptive sharpening, after FsrRcasF of
++// AMD FidelityFX Super Resolution 1.0 (ffx_fsr1.h), without its noise term.
++//
++// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
++//
++// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
++// files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
++// modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
++// Software is furnished to do so, subject to the following conditions:
++//
++// The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
++// Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
++// WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
++// COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
++// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
++//
++//============================================================================================================
++
++precision highp float;
++precision highp int;
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D SceneColor;
++layout(set = 0, binding = 2, rgba16f) uniform writeonly mediump image2D SharpenedColor;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 InViewportSizeInverse;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 padding1;
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;
++    uint                 padding2;
++    vec2                 allocSizeRcp;
++    uvec2                prevRenderSize;
++    vec2                 prevJitterOffset;
++    float                sharpness;            // the lobe's scale, 0-1, linear: not FSR 1's stops (its 0.2 stops = exp2(-0.2) = 0.87 here)
++} params;
++
++// The cross of four neighbours and the pixel bound the result: the lobe (negative: sharpening) is the largest that keeps it within
++// 0..1 given their range, at most 0.1875 (FSR_RCAS_LIMIT), times sharpness.
++void main()
++{
++    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, params.displaySize))) return;
++    ivec2 p = ivec2(gl_GlobalInvocationID.xy), hi = ivec2(params.displaySize) - ivec2(1);
++    vec4 e4 = texelFetch(SceneColor, p, 0);
++    vec3 e = e4.rgb;
++    vec3 b = texelFetch(SceneColor, clamp(p + ivec2(0, -1), ivec2(0), hi), 0).rgb;
++    vec3 d = texelFetch(SceneColor, clamp(p + ivec2(-1, 0), ivec2(0), hi), 0).rgb;
++    vec3 f = texelFetch(SceneColor, clamp(p + ivec2(1, 0), ivec2(0), hi), 0).rgb;
++    vec3 h = texelFetch(SceneColor, clamp(p + ivec2(0, 1), ivec2(0), hi), 0).rgb;
++    vec3 mn4 = min(min(b, d), min(f, h)), mx4 = max(max(b, d), max(f, h));
++    vec3 hitMin = min(mn4, e) / (4.0 * mx4 + 1.0e-5);                   // FSR 1.0.2: the centre counts in the range too
++    vec3 hitMax = (1.0 - max(mx4, e)) / (4.0 * mn4 - 4.0 - 1.0e-5);
++    vec3 lobe3 = max(-hitMin, hitMax);
++    float lobe = max(-0.1875, min(max(lobe3.r, max(lobe3.g, lobe3.b)), 0.0)) * params.sharpness;
++    vec3 c = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
++    imageStore(SharpenedColor, p, vec4(c, e4.a));
++}
+diff --git a/nxnative/dm/android/shaders/sgsr2_upscale.comp b/nxnative/dm/android/shaders/sgsr2_upscale.comp
+new file mode 100644
+index 0000000..8c0218c
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_upscale.comp
+@@ -0,0 +1,401 @@
++#version 320 es
++
++//============================================================================================================
++//
++//
++//                  Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
++//                              SPDX-License-Identifier: BSD-3-Clause
++//
++//============================================================================================================
++
++#define REQUEST_NDC_Y_UP
++
++float FastLanczos(float base)
++{
++	float y = base - 1.0f;
++	float y2 = y * y;
++	float y_temp = 0.75f * y + y2;
++	return y_temp * y2;
++}
++
++vec3 DecodeColor(uint sample32)
++{
++	uint x11 = sample32 >> 21u;
++	uint y11 = sample32 & (2047u << 10u);
++	uint z10 = sample32 & 1023u;
++	vec3 samplecolor;
++	samplecolor.x = (float(x11) * (1.0 / 2047.5));
++	samplecolor.y = (float(y11) * (4.76953602e-7)) - 0.5;
++	samplecolor.z = (float(z10) * (1.0 / 1023.5)) - 0.5;
++
++	return samplecolor;
++}
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D PrevHistoryOutput;
++layout(set = 0, binding = 2) uniform highp sampler2D MotionDepthClipAlphaBuffer;
++layout(set = 0, binding = 3) uniform highp usampler2D YCoCgColor;
++layout(set = 0, binding = 4, rgba16f) uniform writeonly mediump image2D HistoryOutput;
++layout(set = 0, binding = 5, rgba16f) uniform writeonly mediump image2D SceneColorOutput;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 renderSizeRcp;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 padding1;
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;        // convert only
++    uint                 padding2;
++    vec2                 allocSizeRcp;         // 1 / the intermediates' size: the render rectangle fills their top-left renderSize
++    uvec2                prevRenderSize;       // the previous frame's rectangle (dynamic resolution), for PrevLumaHistory
++    vec2                 prevJitterOffset;     // activate only
++    float                sharpness;            // rcas only
++    uint                 debugMode;            // 0: the picture; 1-4: a diagnostic picture instead (DM_VK_SGSR2_DEBUG), never in the history
++} params;
++
++// An intermediate's uv for uv over a rectangle of 'size' pixels at its top-left. The coordinate is kept half a texel plus a margin
++// inside the rectangle, so a bilinear tap or a 2x2 gather never reaches a texel past it (left from a larger rectangle): that is
++// what CLAMP_TO_EDGE gave when the images were exactly the rectangle's size.
++vec2 RectUV(vec2 uv, vec2 size)
++{
++    return min(uv * size, size - vec2(0.515625)) * params.allocSizeRcp;
++}
++
++void main()
++{
++    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, params.displaySize))) return;
++    float Biasmax_viewportXScale = min(float(params.displaySize.x) / float(params.renderSize.x), 1.99);  //Biasmax_viewportXScale
++    float scalefactor = min(20.0, pow((float(params.displaySize.x) / float(params.renderSize.x)) * (float(params.displaySize.y) / float(params.renderSize.y)), 3.0));
++    float f2 = params.preExposure;            //1.0;   //preExposure
++    vec2 HistoryInfoViewportSizeInverse = params.displaySizeRcp;
++    vec2 HistoryInfoViewportSize = vec2(params.displaySize);
++    vec2 InputJitter = params.jitterOffset;
++    vec2 InputInfoViewportSize = vec2(params.renderSize);
++    vec2 Hruv = (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) * HistoryInfoViewportSizeInverse;
++    vec2 Jitteruv;
++    Jitteruv.x = clamp(Hruv.x + (InputJitter.x * params.renderSizeRcp.x), 0.0, 1.0);
++    Jitteruv.y = clamp(Hruv.y + (InputJitter.y * params.renderSizeRcp.y), 0.0, 1.0);
++
++    ivec2 InputPos = ivec2(clamp(Jitteruv * InputInfoViewportSize, vec2(0.0), vec2(params.renderSize) - vec2(1.0)));
++
++    //vec2 Motion = texelFetch(MotionDepthClipAlphaBuffer, InputPos, 0).xy;
++    float alphab = texelFetch(MotionDepthClipAlphaBuffer, InputPos, 0).w;
++    vec3 mda = textureLod(MotionDepthClipAlphaBuffer, RectUV(Jitteruv, InputInfoViewportSize), 0.0).xyz;
++    vec2 Motion = mda.xy;
++
++    ///ScreenPosToViewportScale&Bias
++    vec2 PrevUV;
++    PrevUV.x = clamp(-0.5 * Motion.x + Hruv.x, 0.0, 1.0);
++#ifdef REQUEST_NDC_Y_UP
++    PrevUV.y = clamp(0.5 * Motion.y + Hruv.y, 0.0, 1.0);
++#else
++    PrevUV.y = clamp(-0.5 * Motion.y + Hruv.y, 0.0, 1.0);
++#endif
++
++    float depthfactor = mda.z;
++    // Any change activate detected (its z: depth clip or a change nothing explains, as a character moving on its own) in the 4x4 input
++    // texels around this pixel: the history clamp box is the tight one there, as it is where the pixel itself changed (an edge of what
++    // moved keeps last frame's colours otherwise, if they fit the wider box). Image lab, jitter on, pre-FXAA-like input: the moving
++    // character 4.73 -> 4.04 (a still scene unchanged); with the kernel below, the whole set 3.43 -> 3.26.
++    vec2 zuv = RectUV(Jitteruv, InputInfoViewportSize);
++    vec4 z0 = textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(-1, -1), 2), z1 = textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(1, -1), 2);
++    vec4 z2 = textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(-1, 1), 2), z3 = textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(1, 1), 2);
++    vec4 zm = max(max(z0, z1), max(z2, z3));
++    float nearchange = max(max(zm.x, zm.y), max(zm.z, zm.w));
++    vec4 a0 = fract(textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(-1, -1), 3)), a1 = fract(textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(1, -1), 3));
++    vec4 a2 = fract(textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(-1, 1), 3)), a3 = fract(textureGatherOffset(MotionDepthClipAlphaBuffer, zuv, ivec2(1, 1), 3));
++    vec4 am = max(max(a0, a1), max(a2, a3));
++    // The activate's luma event (the fraction of w: upstream's history_value, kept for thin flickering detail) in the 4x4 around. Not a
++    // change in general (as one it cut the history of still scenery: image lab mean 3.14 -> 3.20), but used below where the history is
++    // taken from the same place (still: a character the camera follows), with the clamp box and history weight of a change.
++    float lumaevent = step(0.25, max(max(am.x, am.y), max(am.z, am.w)));
++    float history_value = fract(alphab); // clamp(alpha, 0.0f, 1.0f);
++    float alphamask = (alphab - history_value) * 0.001f;
++    history_value *= 2.0;
++
++    vec4 History = textureLod(PrevHistoryOutput, PrevUV, 0.0);
++    vec4 HistoryStill = textureLod(PrevHistoryOutput, Hruv, 0.0);   // as if this pixel had not moved on the screen: see below
++    vec3 HistoryColor = History.xyz;
++    float Historyw = History.w;
++    float Wfactor = max(clamp(abs(Historyw), 0.0, 1.0), alphamask);
++
++    /////upsample and compute box
++    vec4 Upsampledcw = vec4(0.0);
++    float kernelfactor = clamp(Wfactor + float(params.reset), 0.0, 1.0);
++    float biasmax = Biasmax_viewportXScale - Biasmax_viewportXScale * kernelfactor;
++    float biasmin = max(1.0f, 0.3 + 0.3 * biasmax);
++    // Where the pixel changed (no usable history) the kernel is the soft one, as with no history at all: the sharp one keeps the
++    // input's stair-steps (upstream: 0.25 * depthfactor). A narrower kernel there (biasmin 0.8) scored better on the moving
++    // character but blurred a screen-locked pattern under a turning camera (the harness's check), so the floor stays 1. Near a
++    // change too (nearchange, the 4x4 around), as the clamp box already is there (a review's point): image lab, the character the
++    // camera follows 3.73 -> 3.63 (aliased) and 3.46 -> 3.30 (smooth), mean 3.144 -> 3.131, still scenery +0.02.
++    float biasfactor = max(max(depthfactor, nearchange), kernelfactor);
++    float kernelbias = mix(biasmax, biasmin, biasfactor);
++    float motion_viewport_len = length(Motion * HistoryInfoViewportSize);
++    float curvebias = mix(-2.0, -3.0, clamp(motion_viewport_len * 0.02, 0.0, 1.0));
++
++    vec3 rectboxcenter = vec3(0.0);
++    vec3 rectboxvar = vec3(0.0);
++    float rectboxweight = 0.0;
++    vec2 srcpos = vec2(InputPos) + vec2(0.5) - InputJitter;
++    vec2 srcOutputPos = Hruv * InputInfoViewportSize;
++
++    kernelbias *= 0.5f;
++    float kernelbias2 = kernelbias * kernelbias;
++    vec2 srcpos_srcOutputPos = srcpos - srcOutputPos;
++
++    ivec2 InputPosBtmRight = min(ivec2(params.renderSize) - ivec2(1), ivec2(1) + InputPos);
++    // gathers at pixel corners (integer coordinates); RectUV keeps the right and bottom ones from reading past the rectangle,
++    // and for the components used here it gives exactly what CLAMP_TO_EDGE gave on an image of the rectangle's size
++    vec2 gatherCoord = vec2(InputPos);
++    uint btmRight = texelFetch(YCoCgColor, InputPosBtmRight, 0).x;
++    uvec4 topleft = textureGather(YCoCgColor, gatherCoord * params.allocSizeRcp);
++    uvec2 topRight = textureGather(YCoCgColor, RectUV((gatherCoord + vec2(1.0, 0.0)) / InputInfoViewportSize, InputInfoViewportSize)).yz;
++    uvec2 bottomLeft = textureGather(YCoCgColor, RectUV((gatherCoord + vec2(0.0, 1.0)) / InputInfoViewportSize, InputInfoViewportSize)).xy;
++
++    vec3 rectboxmin;
++    vec3 rectboxmax;
++    {
++        rectboxmin = DecodeColor(btmRight);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, 1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0, 1.0);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(rectboxmin * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmax = rectboxmin;
++        vec3 wsample = rectboxmin * boxweight;
++        rectboxcenter = wsample;
++        rectboxvar = rectboxmin * wsample;
++        rectboxweight = boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(bottomLeft.x);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, 1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(bottomLeft.y);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(0.0, 1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topRight.x);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, 0.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topRight.y);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, -1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.x);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, 0.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.y);
++        vec2 baseoffset = srcpos_srcOutputPos;
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.z);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(0.0, -1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.w);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, -1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++
++    rectboxweight = 1.0 / rectboxweight;
++    rectboxcenter *= rectboxweight;
++    rectboxvar *= rectboxweight;
++    rectboxvar = sqrt(abs(rectboxvar - rectboxcenter * rectboxcenter));
++
++    Upsampledcw.xyz =  clamp(Upsampledcw.xyz / Upsampledcw.w, rectboxmin-vec3(0.05), rectboxmax+vec3(0.05));
++    Upsampledcw.w = Upsampledcw.w * (1.0f / 3.0f) ;
++
++    // Without motion vectors (DQXI has none) Motion is the camera's alone. A character the camera follows stays put on the screen
++    // while the camera's motion sends its history to where the scenery went, and the face comes out doubled and smeared. So the
++    // history fetched as if the pixel had not moved on the screen is taken instead when it is clearly closer (in YCoCg) to this
++    // frame's own upsampled colour than the camera's. Such a pixel moves on its own (animation) as often as not: the clamp box is
++    // the tight one of moving pixels, and the camera's motion still limits how much history it keeps. Scenery keeps the camera's
++    // history: there the camera's is the closer one, and a tie keeps it.
++    bool still = false;
++    if (params.reset == 0u) {
++        float dcam = length(History.xyz - Upsampledcw.xyz);
++        float dstill = length(HistoryStill.xyz - Upsampledcw.xyz);
++        if (dstill < 0.5 * dcam) {
++            History = HistoryStill;
++            HistoryColor = History.xyz;
++            Wfactor = max(clamp(abs(History.w), 0.0, 1.0), alphamask);
++            still = true;
++        }
++    }
++
++    // Image lab: mean 3.131 -> 3.116 (with the soft kernel above), the character walking 3.63 -> 3.62 / 3.30 -> 3.28, the camera panning
++    // 2.98 -> 2.94, still scenery unchanged.
++    if (still) nearchange = max(nearchange, lumaevent);
++    // A history outside the clamp box keeps part of its own colour in textured areas (tcontribute: detail the box would cut). Not
++    // where activate detected a change, here or in the 4x4 around: there it is what moved, and it trailed (image lab, camera
++    // following a moving character: 4.35 -> 4.07).
++	float tcontribute = history_value * clamp(rectboxvar.x * 10.0f, 0.0, 1.0) * (1.0 - max(depthfactor, nearchange));
++	float OneMinusWfactor = 1.0f - Wfactor;
++	tcontribute = tcontribute * OneMinusWfactor;
++
++    float baseupdate = OneMinusWfactor - OneMinusWfactor * depthfactor;
++    baseupdate = min(baseupdate, mix(baseupdate, Upsampledcw.w *10.0f, clamp(10.0f* motion_viewport_len, 0.0, 1.0)));
++    baseupdate = min(baseupdate, mix(baseupdate, Upsampledcw.w, clamp(motion_viewport_len *0.05f, 0.0, 1.0)));
++    float basealpha = baseupdate;
++
++    const float EPSILON = 1.192e-07f;
++    float boxscale = still ? 1.0 : max(max(depthfactor, nearchange), clamp(motion_viewport_len * 0.05f, 0.0, 1.0));
++    float boxsize = mix(scalefactor, 1.0f, boxscale);
++    vec3 sboxvar = rectboxvar * boxsize;
++    vec3 boxmin = rectboxcenter - sboxvar;
++    vec3 boxmax = rectboxcenter + sboxvar;
++    rectboxmax = min(rectboxmax, boxmax);
++    rectboxmin = max(rectboxmin, boxmin);
++
++    vec3 clampedcolor = clamp(HistoryColor, rectboxmin, rectboxmax);
++    // Where a change was detected, the history is brought into the box along the line to its centre (clipped) rather than per
++    // channel (clamped): a clamped colour can land on a corner of the box no neighbour has, a hue of neither the object nor what
++    // it uncovered, and it lingers. Image lab: the moving character 3.92 -> 3.72 (camera still), 4.07 -> 3.73 (following); clipped
++    // everywhere, the still scenery lost 1-2%, so the clamp stays where nothing changed.
++    vec3 boxc = 0.5 * (rectboxmin + rectboxmax), boxe = max(0.5 * (rectboxmax - rectboxmin), vec3(1.0e-4));
++    vec3 hd = HistoryColor - boxc; vec3 hu = abs(hd / boxe);
++    float hm = max(hu.x, max(hu.y, hu.z));
++    if (hm > 1.0) clampedcolor = mix(clampedcolor, boxc + hd / hm, max(depthfactor, nearchange));
++	float lerpcontribution = (any(greaterThan(rectboxmin, HistoryColor)) || any(greaterThan(HistoryColor, rectboxmax))) ? tcontribute : 1.0f;
++	lerpcontribution = lerpcontribution - lerpcontribution * sqrt(alphamask);
++	HistoryColor = mix(clampedcolor, HistoryColor, clamp(lerpcontribution, 0.0, 1.0));
++    float basemin = min(basealpha, 0.1f);
++    basealpha = mix(basemin, basealpha, clamp(lerpcontribution, 0.0, 1.0));
++
++    ////blend color
++    float alphasum = max(EPSILON, basealpha + Upsampledcw.w);
++    float alpha = clamp(Upsampledcw.w / alphasum + float(params.reset), 0.0, 1.0);
++    vec3 thisframe = Upsampledcw.xyz;   // this frame's own reconstruction, before the history is blended in (debugMode 4)
++    Upsampledcw.xyz = mix(HistoryColor, Upsampledcw.xyz, alpha);
++
++    imageStore(HistoryOutput, ivec2(gl_GlobalInvocationID.xy), vec4(Upsampledcw.xyz, Wfactor));
++    // A diagnostic picture in place of the output, after the history was written (it never gets these colours): 1 the change at the
++    // pixel (activate's depth clip or unexplained change; red = cut, blue = kept), 2 the largest change in the 4x4 around it (red),
++    // 3 the weight the history kept (green = most of the picture is history, blue = this frame's own), 4 how far this frame's
++    // reconstruction is from the clipped history (red = far: where a trail can form, blue = close).
++    if (params.debugMode != 0u) {
++        float v = params.debugMode == 1u ? clamp(depthfactor, 0.0, 1.0) : params.debugMode == 2u ? clamp(nearchange, 0.0, 1.0) :
++                  params.debugMode == 3u ? 1.0 - alpha : sqrt(clamp(4.0 * length(thisframe - HistoryColor), 0.0, 1.0));
++        vec3 c = params.debugMode == 2u ? vec3(v, 0.0, 0.0) : params.debugMode == 3u ? vec3(0.0, v, 1.0 - v) : vec3(v, 0.0, 1.0 - v);
++        imageStore(SceneColorOutput, ivec2(gl_GlobalInvocationID.xy), vec4(c, 1.0));
++        return;
++    }
++
++    ////ycocg to grb
++    float x_z = Upsampledcw.x - Upsampledcw.z;
++    Upsampledcw.xyz = vec3(
++        x_z + Upsampledcw.y,
++        Upsampledcw.x + Upsampledcw.z,
++        x_z - Upsampledcw.y);
++
++    float compMax = max(Upsampledcw.x, Upsampledcw.y);
++    compMax = max(compMax, Upsampledcw.z);
++    float scale = params.preExposure /  ((1.0f + 1.0f / 65504.0f) - compMax);   //(1.0f + 1.0f / 65504.0f) = 1.000015e+00
++
++    Upsampledcw.xyz = Upsampledcw.xyz * scale;
++    imageStore(SceneColorOutput, ivec2(gl_GlobalInvocationID.xy), Upsampledcw);
++
++}
+diff --git a/nxnative/dm/android/tools/android_profile.py b/nxnative/dm/android/tools/android_profile.py
+index 4393cf2..5d5989f 100644
+--- a/nxnative/dm/android/tools/android_profile.py
++++ b/nxnative/dm/android/tools/android_profile.py
+@@ -12,6 +12,8 @@
+ #   env          <KEY>=<VALUE>, one row each: host switches the game needs on Android (the data pack's env.txt)
+ #   overlay      <tablet|phone> <control> <x> <y>: moves one control of that layout (dm/android/overlay_default.tsv) to x, y as fractions of the window
+ #   romfs        raw (default) | zstd: zstd puts the RomFS files that compress in the data pack as packed files (porter/romfs_pack.py), which the host reads back
++#   sgsr2        fs=<key> view=<key>:<reg>:<w2c>:<v2c> depth=reverse|normal [pre=<key>] [jitter=0|1|halton|halton16|halton32] [sharp=<0-1>]: what SGSR2 replaces
++#                and where the camera is (gfx_vk_exec_sgsr2.inc), compiled into the host as DM_ANDROID_SGSR2; the graphics menu turns it on (never this row)
+ # Usage: android_profile.py header <id> <out.h> (android_profile.h for the host: the gamepad layouts, written only when it changes); android_profile.py list;
+ #   android_profile.py <id> [<key>] (the profile's keys, or one key's value); android_profile.py theme <id> (the gamepad theme pack porter puts in the APK)
+ # From Python: import android_profile; p = android_profile.load(<id>) (None without android.tsv); p.status, p.package, p.settings, p.env, p.overlay_table();
+@@ -29,7 +31,8 @@ SETTINGS = {'overlay': ('0', '1'), 'rumble': ('0', '1'), 'docked': ('0', '1'), '
+             'opacity': tuple(str(v) for v in range(20, 81, 5))}                                    # the gamepad's, percent (overlay_layout.h OV_OPACITY_MIN..MAX)
+ REQUIRES = ('bcn',)
+ KINDS = {'stick_l': 'OV_STICK_L', 'stick_r': 'OV_STICK_R', 'button': 'OV_BUTTON', 'dpad': 'OV_DPAD', 'menu': 'OV_MENU'}
+-SINGLE = ('status', 'tested', 'package', 'orientation', 'requires', 'sysdata', 'romfs', 'readme_name', 'readme_image', 'readme_tag', 'pacing', 'vulkan_driver')
++SINGLE = ('status', 'tested', 'package', 'orientation', 'requires', 'sysdata', 'romfs', 'readme_name', 'readme_image', 'readme_tag', 'pacing', 'vulkan_driver', 'sgsr2')
++SGSR2_KEYS = ('fs', 'view', 'depth', 'pre', 'jitter', 'sharp')
+ PACING = {
+     'adaptive': (), 'steady': ('DM_ADAPTIVE_FPS=0',),
+     'fixed30': ('DM_FPS_TARGET=30', 'DM_ADAPTIVE_FPS=0'),
+@@ -145,6 +148,12 @@ class AndroidProfile:
+             k, eq, val = v.partition('=')
+             if not eq or k not in SETTINGS or val not in SETTINGS[k]: bad.append(f'setting {v!r}: ' + ', '.join(f'{n}={"|".join(vs)}' for n, vs in SETTINGS.items()))
+         bad += [f'env {v!r}: KEY=VALUE' for v in self.values('env') if not re.fullmatch(r'[A-Z_][A-Z0-9_]*=.*', v)]
++        sg = self.get('sgsr2')
++        if sg:
++            kv = dict(t.partition('=')[::2] for t in sg.split())
++            if not re.fullmatch(r'[0-9A-Za-z=:._ -]+', sg) or any(k not in SGSR2_KEYS for k in kv): bad.append(f'sgsr2 {sg!r}: space-separated {"/".join(SGSR2_KEYS)}=<value>')
++            elif not (re.fullmatch(r'[0-9a-f]{16}', kv.get('fs', '')) and re.fullmatch(r'[0-9a-f]{16}:\d+:\d+:\d+', kv.get('view', '')) and kv.get('depth') in ('reverse', 'normal')):
++                bad.append(f'sgsr2 {sg!r}: fs=<16 hex> view=<16 hex>:<reg>:<w2c>:<v2c> depth=reverse|normal are required')
+         names = {r['name'] for r in default_layout()}
+         for v in self.values('overlay'):
+             c = v.split()
+@@ -176,7 +185,8 @@ def header(p):
+     src = f'dm/games/{p.id}/android.tsv and dm/android/overlay_default.tsv' if p else 'dm/android/overlay_default.tsv (the profile has no android.tsv)'
+     return (f'// Generated by dm/android/tools/android_profile.py from {src}; do not edit\n#pragma once\n'
+             f'#define DM_ANDROID_STATUS "{p.status if p else "none"}"\n#define DM_AOV_N {sum(r["layout"] == "tablet" for r in rows)}\n'
+-            f'#define DM_AOV_TABLET \\\n    {table("tablet")}\n#define DM_AOV_PHONE \\\n    {table("phone")}\n')
++            f'#define DM_AOV_TABLET \\\n    {table("tablet")}\n#define DM_AOV_PHONE \\\n    {table("phone")}\n'
++            f'#define DM_ANDROID_SGSR2 "{p.get("sgsr2") if p else ""}"\n')
+ 
+ 
+ if __name__ == '__main__':
+diff --git a/nxnative/dm/games/01006C300E9F0000/android.tsv b/nxnative/dm/games/01006C300E9F0000/android.tsv
+index cee93c3..db9424c 100644
+--- a/nxnative/dm/games/01006C300E9F0000/android.tsv
++++ b/nxnative/dm/games/01006C300E9F0000/android.tsv
+@@ -26,3 +26,7 @@ env	TU_DEBUG=sysmem
+ # (GPU busy 29 ms, frame p50 33.4 ms). Capping the GPU clock at 475 or 401 MHz drew the same 1.21-1.24 A in handheld, and GMEM rendering drew 1.20 A with
+ # GPU busy 27 ms, so neither is used.
+ setting	docked=0
++# SGSR2 (Snapdragon Game Super Resolution 2, temporal) in place of the game's own 1600x900 -> output upscale draw: the upscale draw's fragment
++# shader, the View constant buffer (fs, c0, WorldToClip at byte 64, ViewToClip at byte 384), reverse-Z depth, and the FXAA draw before it (its input
++# is taken, before the edge blur). Measured on DQXI 1.0.4 (DQXI-Android-Lab). Off until the player turns it on in the graphics menu (SGSR 2 page).
++sgsr2	fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61

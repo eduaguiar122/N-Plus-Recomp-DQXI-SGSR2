@@ -1,0 +1,188 @@
+# Arquitetura do SGSR 2 no N+ 3.7.6 (DQXI Android)
+
+Como o patch `patches/nplus-3.7.6-sgsr2.patch` encaixa o SGSR 2 da Qualcomm no replay NVN→Vulkan do N+. Cada afirmação traz a classe
+de evidência do handoff. "Código" aponta para arquivos de `nxnative/dm/android/` depois do patch.
+
+## 1. Ordem do quadro
+
+```
+cena do jogo (draws do replay, render 1280x720..1600x900)
+  └─ tonemapper ─ FXAA (fs 8c4b1b9a9a98ab61) ─ upscale do jogo (fs bf89a9ea913b4025)  ← o SGSR 2 entra AQUI, no lugar deste draw
+                                                   └─ HUD / UI do jogo (draws seguintes, já na resolução de saída)
+                                                        └─ filtro de apresentação do N+ (FSR 1 / SGSR 1, opcional)
+                                                             └─ LSFG (gfx_vk_framegen.c, quadros gerados)  → tela
+```
+
+- COMPROVADO_CODIGO: `sg_try_upscale()` roda em `prepare_draw()` (`gfx_vk_exec.c`) antes de `begin_pass()`. Quando o draw é o upscale do
+  jogo e tudo confere, ele grava os passes do SGSR 2, faz o blit do resultado no alvo do draw e devolve 1. O draw original é então
+  pulado. Em qualquer outro caso devolve 0 e o draw do jogo roda como sempre.
+- COMPROVADO_CODIGO: o HUD é desenhado depois, por cima do resultado. Por isso nunca entra na entrada nem no histórico.
+- COMPROVADO_CODIGO: o LSFG trabalha na apresentação. Os quadros gerados não passam por `prepare_draw`, logo não alimentam o histórico
+  temporal (`real_game_frame` = 1 só no draw do jogo).
+- COMPROVADO_CODIGO, chaves independentes:
+  - SGSR 2: página própria no menu de gráficos nativo; chaves `sgsr2_*` em `graphics.settings`;
+  - LSFG: página "Frame generation (LSFG)" do N+, sem mudança.
+- COMPROVADO_RUNTIME (harness lavapipe, 63/63, 0 erros de validação): a mesma ordem.
+- PENDENTE: confirmação no aparelho.
+
+## 2. Pontos de gancho no replay
+
+| Gancho | Onde | O que faz |
+|---|---|---|
+| `#include "gfx_vk_exec_sgsr2.inc"` | `gfx_vk_exec.c`, antes de `g_bc` | Todo o código do gancho num arquivo só, com o estado `g_sg`. |
+| `sg_note_draw()` | `prepare_draw()`, depois de `pass_commit()` | Anota o anexo de profundidade da cena, o retângulo do viewport (resolução dinâmica) e lê a View (UBO `ede44d334b976bb1`, c0: WorldToClip no byte 64, ViewToClip no byte 384) em dois slots, presente atual e anterior. |
+| `sg_jitter_draw()` | `set_dynamic()` | Com jitter ligado, desloca o viewport dos draws da cena (profundidade D24/D32 do tamanho da cena, teste de profundidade ligado e diferente de ALWAYS/NEVER) por uma fração de pixel. |
+| `sg_try_upscale()` | `prepare_draw()`, antes de `begin_pass()` | Escolhe as entradas, valida, grava os passes e faz o blit. |
+
+A linha `sgsr2` de `games/01006C300E9F0000/android.tsv` vira `DM_ANDROID_SGSR2` no host (`tools/android_profile.py`). Ela diz qual shader
+substituir, onde está a câmera, a convenção de profundidade e o draw de FXAA cuja entrada é usada. COMPROVADO_CODIGO.
+
+## 3. Contrato FrameInputs / Gsr2Context / FrameOutput
+
+| Nome do handoff | No código | Conteúdo |
+|---|---|---|
+| FrameInputs | `vk_sgsr2_frame_inputs_t` (`gfx_vk_sgsr2_frame.h`) | Views de cor, profundidade (só aspecto depth) e velocity (nulo hoje). Retângulo renderizado, tamanho da textura, tamanho de saída, jitter, `clip_to_prev_clip`, `tan(hfov/2)`, near, `same_camera`, `reset_history`. Portões: `real_game_frame`, `same_scene_inputs_valid`, `depth_reversed`/`depth_is_normal_z` (exatamente um), `camera_reprojection_valid`. Mais nitidez, modo de diagnóstico e timing. |
+| Gsr2Context | `vk_sgsr2_frame_t` (`gfx_vk_sgsr2_frame.c`) + pipelines (`gfx_vk_sgsr2.c`) | Imagens persistentes, três samplers como a referência da Qualcomm, parâmetros no buffer de rascunho do quadro (`vk_scratch`), anel de queries de timestamp, histórico ping-pong (`history_read` / `1 - history_read`). |
+| FrameOutput | `scene_color_output` + `vk_sgsr2_frame_output_image()` | Cor na resolução de saída (RGBA16F, GENERAL), copiada por `vkCmdBlitImage` no alvo do draw original, no viewport dele. |
+| Convert | `vk_sgsr2_dispatch_convert` / `sgsr2_convert.comp` | Cor → YCoCg em R32_UINT; profundidade + `clip_to_prev_clip` → movimento/profundidade/alfa. |
+| Activate | `vk_sgsr2_dispatch_activate` / `sgsr2_activate.comp` | Compara a luma com a do quadro anterior reprojetada e decide quanto do histórico vale. |
+| Upscale | `vk_sgsr2_dispatch_upscale` / `sgsr2_upscale.comp` | Reconstrói na saída, acumula no histórico de cor; modos de diagnóstico 1–4 nunca entram no histórico. |
+| RCAS | `sgsr2_rcas.comp` | Quarto passe opcional na saída (escala 0–1); se falhar, os três passes seguem. |
+
+O bloco de parâmetros `vk_sgsr2_params_t` tem 176 bytes std140, com `_Static_assert` nos offsets que os shaders leem
+(COMPROVADO_BUILD).
+
+## 4. Portões (fail-closed)
+
+`sg_try_upscale()` só substitui o draw quando tudo abaixo vale. Em qualquer falha registra o motivo (`sg_skip_why`, uma linha por motivo)
+e o jogo desenha o próprio upscale:
+
+1. o fragment shader do draw é o de upscale do perfil;
+2. a primeira textura do draw é 2D, 1 amostra, de cor;
+3. existe profundidade da cena **deste** presente, com o mesmo tamanho da cor;
+4. o retângulo tem pelo menos 64×64 e cabe na textura;
+5. o alvo aceita TRANSFER_DST, o formato da view bate e o viewport cabe nele;
+6. a saída é do tamanho travado e é o primeiro upscale do presente;
+7. as Views do presente atual e do anterior foram lidas;
+8. `tan(hfov/2)` e near estão em faixas sãs e `clip_to_prev` é inversível e finito;
+9. `vk_sgsr2_process_frame` gravou os três passes.
+
+Se o passo 9 falha depois de algo já gravado, o histórico é invalidado e o próximo quadro começa do zero. COMPROVADO_CODIGO.
+
+## 5. Histórico e sincronização
+
+COMPROVADO_CODIGO (`vk_sgsr2_process_frame`):
+
+- **Ping-pong:** `luma_history[2]` (R32_UINT, resolução de render) e `color_history[2]` (RGBA16F, saída). O índice alterna a cada quadro
+  aceito.
+- **Reset do histórico:**
+  - primeiro quadro;
+  - mudança do tamanho da textura ou da saída;
+  - corte de câmera (um ponto no centro da tela, a 1000 unidades da câmera, anda mais de ¼ da tela entre dois quadros);
+  - quadro parcial.
+- **Reset nas imagens:** lumas e cores são limpas, mais uma barreira.
+- **Resolução dinâmica** (o DQXI vai de 1280×720 a 1600×900): as imagens de render têm o tamanho da textura, e o retângulo de cada
+  quadro ocupa o canto superior esquerdo.
+  - `prev_render_size` e `alloc_size_rcp` deixam o histórico sobreviver à troca.
+  - Sem isso, o teste 6 no aparelho (motor do laboratório) recriava as imagens 179 vezes em 90 s (REPORTADO no log).
+- **Barreiras:** `vk_img_barrier_all` antes e depois dos passes e do blit. Cada dispatch termina com barreira global. Tudo em GENERAL.
+- **Liberação adiada:** views e imagens trocadas saem por `vk_defer_free_view` / liberação adiada, só depois que a GPU terminou.
+- **Um quadro do jogo, um passo do histórico:**
+  - só o primeiro upscale de cada presente alimenta o histórico;
+  - um segundo tamanho de saída (o DQXI desenha 1600×900→1600×900 alternado em alguns menus) não recria nada (`SG_OTHER_SIZE`).
+
+## 6. Vetores de movimento
+
+| Fonte de movimento | Estado | Como |
+|---|---|---|
+| Câmera (reprojeção pela profundidade) | COMPROVADO_CODIGO, COMPROVADO_RUNTIME (harness) | `velocity` nulo → imagem de velocity zerada → o convert reprojeta cada pixel pela profundidade com `clip_to_prev_clip` = inversa(WorldToClip atual) × WorldToClip anterior (`vk_sgsr2_clip_to_prev`, vetores-linha da UE). |
+| Cortes de câmera | COMPROVADO_CODIGO | Limiar de ¼ da tela; `g_sg.cuts` conta. |
+| Céu / skybox | INFERIDO | Reverse-Z com far = 0: a reprojeção trata o céu como só rotação da câmera, o que está certo para algo no infinito. |
+| UI / HUD | COMPROVADO_CODIGO | Fora: desenhada depois do upscale. |
+| Transparência | PENDENTE | Entra na cor da cena antes do upscale e é reprojetada pela profundidade do opaco que está atrás. `opaque_color` não é usado (`color` é reaproveitado). O activate reduz o peso do histórico onde a luma muda. |
+| Objetos rígidos que se movem | PENDENTE | Sem velocity próprio: o activate detecta a mudança e corta o histórico ali, o que evita rastro mas perde detalhe nesses pixels. |
+| Personagens com skinning | PENDENTE | Idem. |
+| Partículas | PENDENTE | Idem; sem profundidade confiável, ficam com o peso baixo do activate. |
+| Fluxo óptico | não implementado | Fora do escopo atual. |
+
+**Plano para rígidos e skinning:**
+- Cache temporal de `gl_Position` por transform feedback, do laboratório (`dqxi-android-lab`,
+  `tests/xfb_temporal_cache/`, relatório `reports/dqxi-xfb-temporal-cache-harness-2026-12-04.md`).
+  - COMPROVADO_LAVAPIPE: 478/478 checks; validação de sincronização limpa fora do controle esperado.
+  - Ele gera uma textura de velocity na codificação da Qualcomm.
+  - A API já aceita: `velocity` + `velocity_is_qcom_encoded`.
+- **Bloqueio para ligar no jogo:** provar no censo do aparelho que a identidade do draw (ordinal ou fonte) é estável entre quadros no
+  DQXI. Sem isso, um pareamento errado gera vetor errado, pior que nenhum. PENDENTE.
+
+## 7. Jitter de subpixel
+
+- COMPROVADO_CODIGO:
+  - `DM_VK_SGSR2_JITTER` ou o menu: 0 desligado, 1 caminho 4×4, 2–4 Halton 8/16/32;
+  - **desligado por padrão**;
+  - um deslocamento por presente, decidido no primeiro draw de cena; o SGSR 2 só é informado quando draws daquele presente se moveram.
+- REPORTADO (laboratório `imglab`, três imagens do DQXI):
+  - bordas e textura cerca de ¼ mais perto da imagem em resolução cheia com a câmera parada;
+  - personagem em movimento cerca de 1/10 pior.
+- PENDENTE: o A/B no aparelho decide.
+
+## 8. Identidade de recursos Vulkan (`DM_VK_SGSR2_IDENT=1`)
+
+COMPROVADO_CODIGO (`sg_ident`, `sg_res_uid`, `sg_view_uid`). Cada quadro com SGSR 2 registra quatro papéis: `color`, `depth`, `target`,
+`out`. Cada linha traz:
+
+```
+SGSR2 ident: frame_id <presente> pass_id <subpasse> role <papel> res_uid <n> [(CHANGED)] (since frame <n>) VkImage <h> VkDeviceMemory <h>
+             sub <p> pool <h>+<off> format <f> <w>x<h> samples <n> usage <bits> layout <l> view_uid <n> VkImageView <h>
+```
+
+- `res_uid` é estável enquanto a tupla (VkImage, VkDeviceMemory, pool, offset, formato, largura, altura) não muda. Uma imagem recriada no
+  mesmo handle ganha outro uid.
+- `CHANGED` aparece quando o recurso de um papel troca. A linha completa sai nos quadros 0–2 e a cada 600; nos outros, só se mudou.
+- `frame_id` = `g_tex_frame` (presente); `pass_id` = subpasse do replay.
+- O script do Termux (`device/dqxi_sgsr2.sh log`) conta as linhas de identidade e os `CHANGED`.
+
+## 9. Memória e desempenho
+
+INFERIDO (conta das imagens que o código cria):
+
+| Resolução | Por pixel | 1600×900 → 1920×1080 | 1600×900 → 2560×1440 |
+|---|---|---|---|
+| Render (textura): YCoCg R32_UINT, 3× RGBA16F (movimento, movimento-clip, velocity reserva), 2× luma R32_UINT | 36 B | 49,4 MiB | 49,4 MiB |
+| Saída: 2× histórico de cor + saída da cena + saída do RCAS, RGBA16F | 32 B | 63,3 MiB | 112,5 MiB |
+| **Total** | | **≈ 112,7 MiB** | **≈ 161,9 MiB** |
+
+Sem RCAS, a saída cai para 24 B/px (−15,8 MiB em 1080p).
+
+**Medição** (PENDENTE no Adreno 750):
+- `device/dqxi_sgsr2.sh diag-ligar` liga `DM_VK_SGSR2_TIMING`;
+- o log ganha uma linha a cada 5 s com o tempo de GPU de convert, activate, upscale e RCAS (`vk_sgsr2_timing_last`);
+- `dqxi_sgsr2.sh log` resume.
+
+A meta do handoff (custo menor que o ganho de renderizar a 1600×900 em vez da saída cheia) só vale com esses números do aparelho.
+
+## 10. Menu e `classes.dex`
+
+- COMPROVADO_CODIGO, menu nativo (`graphics_android.c`): página "SGSR 2 (temporal upscaler)" com:
+  - SGSR 2 ligado/desligado;
+  - Sharpening (RCAS);
+  - Sub-pixel jitter;
+  - Debug view;
+  - SGSR 2 status ("Active", "Waiting", "Unavailable", "Off").
+
+  A troca vale na hora (`vk_sgsr2_set`) e fica salva em `graphics.settings`.
+- **O painel Java do 3.7.6 agrupa as linhas nativas por seção.** O `classes.dex` oficial não conhece a seção nova, então as linhas aparecem
+  em *Gráficos avançados*, em inglês.
+- **A seção própria e os textos PT-BR estão no patch** (`MenuSections.java`, `GameMenu.java`, COMPROVADO_BUILD com `javac` + `d8`), mas não
+  são instalados por padrão. O dex oficial traz `PackImportActivity`, que não está no código publicado; trocar o dex perderia essa tela.
+  BLOQUEADO até o N+ publicar `android/first-run/`.
+
+## 11. Riscos conhecidos
+
+- **Motor diferente do oficial.** O `libdmhost.so` oficial `8f0edb7e…` foi compilado de fontes que não estão no ZIP (clang 19 do NDK
+  r28c com PGO/BOLT/LTO). O nosso sai do código publicado com o NDK r27c.
+  - O `profile_h` é idêntico (COMPROVADO_BUILD).
+  - Diferenças de desempenho ou de correções que só existam nas fontes não publicadas: PENDENTE no aparelho.
+  - O APK de restauração volta ao motor oficial.
+- **Ordem do jogo.** Se uma atualização do DQXI mudar o shader de upscale ou a View, os portões recusam e o jogo desenha como antes;
+  nada quebra, só não liga.
+- **DQXI 1.0.3 com o perfil antigo** (motor `cd1217d6…`): a ferramenta recusa, porque o N+ mantém esse motor de propósito.

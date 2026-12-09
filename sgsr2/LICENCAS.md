@@ -1,0 +1,86 @@
+# Licenças e procedência (SGSR 2 no N+ 3.7.6, DQXI Android)
+
+Matriz arquivo a arquivo do que esta pasta `sgsr2/` contém ou altera. Cada linha diz de onde o arquivo veio, a licença, o que
+mudou e que obrigação isso cria. Classe de evidência: COMPROVADO_CODIGO para tudo o que está abaixo (lido nos arquivos);
+a conclusão sobre a obra combinada é INFERIDO a partir do aviso do próprio N+ (citado).
+
+## 1. Bases de terceiros
+
+| Componente | Origem fixada | Licença | Como entra aqui |
+|---|---|---|---|
+| N+ Recomp `nxnative` | ZIP oficial 3.7.6 (`N-Plus-Recomp`), sha256 `435c21c4…`, `SOURCE-MANIFEST` build_id `3.7.6-e1b5e5f9192e` | MIT, "Copyright (c) 2026 seedds" (`nxnative/LICENSE`) | Não vendorizado. `build/build_host.sh` baixa o ZIP, confere o sha256, extrai só `nxnative/` e aplica o patch. |
+| N+ Recomp `nxnative` 3.7.0 | ZIP oficial 3.7.0, sha256 `7d330c3b…` | MIT (mesmo aviso) | Só para o patch legado `nplus-3.7.0-sgsr2.patch`. |
+| LSFG do N+ (`nxnative/dm/android/lsfg/*`, `gfx_vk_framegen.*`) | Mesmo ZIP | GPL-3.0-or-later (porta em C do Eden e do lsfg-vk; `lsfg/LICENSE.md`) | **Nenhum arquivo alterado pelo patch.** Ver a seção 4: o `libdmhost.so` montado com ele é obra combinada GPL-3.0-or-later. |
+| Shaders SGSR 2 da Qualcomm | `SnapdragonGameStudios/adreno-gpu-vulkan-code-sample-framework`, commit `60a13ff4bfa2eb4e5b293babbeccb9be9e4bfc4f`, `samples/sgsr2/shaders/` (contrato de variantes em `snapdragon-gsr/sgsr/v2/README.md`) | BSD-3-Clause, "Copyright (c) 2024, Qualcomm Innovation Center, Inc." | Modificados e embutidos como SPIR-V no host. Texto da licença em `nxnative/dm/LICENSE.sgsr2.txt` (criado pelo patch; aviso de 2023 do SDK). |
+| RCAS (nitidez) | `FsrRcasF` de AMD FidelityFX FSR 1.0 (`ffx_fsr1.h`) | MIT, "Copyright (c) 2021 Advanced Micro Devices, Inc." | Reescrito em GLSL em `sgsr2_rcas.comp`, com o aviso MIT completo no cabeçalho. |
+| Ferramentas de APK do N+ | `nxnative/dm/android/apk/` do ZIP 3.7.6 | MIT (seedds) | Vendorizadas **sem alteração** em `device/nplus_apk/` com `LICENSE.nxnative`. |
+| Peanuts Native | — | componentes GPL-3.0-or-later (`android/NOTICE.md` dele) | **Só consulta.** Nenhuma linha copiada; nada dele está nesta pasta nem no patch. |
+| Unreal Engine 4.18 | — | EULA da Epic | **Não usado.** Relatórios citam só caminhos e símbolos; nenhum código. |
+| `porter/` do N+ (catálogo, apkupdate de alto nível) | ZIP 3.7.6 | MIT | Não vendorizado; só lido para entender a atualização (`porter/apkupdate.py`, `porter/menu_update.py`). |
+
+## 2. Arquivos do patch `patches/nplus-3.7.6-sgsr2.patch`
+
+sha256 `1200c31403730086642d9bc579c08cfde25c74c5d1a2e16345372833abc2ae7e`, 17 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
+
+| Arquivo (`nxnative/dm/…`) | Tipo | Origem | Licença resultante | Mudança |
+|---|---|---|---|---|
+| `LICENSE.sgsr2.txt` | novo | texto da licença do SDK Qualcomm | BSD-3-Clause (aviso) | Cópia do aviso exigida pela cláusula 2 da BSD-3. |
+| `android/shaders/sgsr2_convert.comp` | novo | Qualcomm 60a13ff, `sgsr2_convert` | BSD-3-Clause (aviso mantido) | Profundidade reversa (`depth_reversed`) e `input_size_inverse` (retângulo menor que a textura). |
+| `android/shaders/sgsr2_activate.comp` | novo | Qualcomm 60a13ff, `sgsr2_activate` | BSD-3-Clause (aviso mantido) | Resolução dinâmica (`alloc_size_rcp`, `prev_render_size`), jitter anterior (`prev_jitter_offset`), teste de mudança tolerante ao jitter. |
+| `android/shaders/sgsr2_upscale.comp` | novo | Qualcomm 60a13ff, `sgsr2_upscale` | BSD-3-Clause (aviso mantido) | Resolução dinâmica e modos de diagnóstico 1–4 (`debug_mode`), que nunca entram no histórico. |
+| `android/shaders/sgsr2_rcas.comp` | novo | AMD FSR 1.0 `FsrRcasF` | MIT (AMD) | Passo de compute separado, escala linear 0–1. |
+| `android/gfx_vk_sgsr2.h`, `android/gfx_vk_sgsr2.c` | novos | escritos neste projeto | MIT (como o resto do `nxnative`) | Pipelines, samplers como a referência da Qualcomm (`sgsr2_context.cpp` em 60a13ff, consultado, não copiado), bloco std140 de 176 bytes com `_Static_assert`. |
+| `android/gfx_vk_sgsr2_frame.h`, `android/gfx_vk_sgsr2_frame.c` | novos | escritos neste projeto | MIT | `vk_sgsr2_frame_inputs_t`, imagens persistentes, histórico ping-pong, barreiras, timestamps, `vk_sgsr2_clip_to_prev`. |
+| `android/gfx_vk_exec_sgsr2.inc` | novo | escrito neste projeto | MIT | Gancho no replay: escolha das entradas, câmera, cortes, jitter, identidade Vulkan (`sg_ident`), blit no alvo do jogo. |
+| `android/gfx_vk.h`, `android/gfx_vk_exec.c` | alterados | N+ 3.7.6 | MIT | Declarações e três pontos de gancho: `#include` do `.inc`, jitter no viewport (`set_dynamic`), `sg_try_upscale`/`sg_note_draw` em `prepare_draw`. |
+| `android/graphics_android.c` | alterado | N+ 3.7.6 | MIT | Seção "SGSR 2 (temporal upscaler)" no menu nativo e as chaves em `graphics.settings`. |
+| `android/java/org/nx2a/MenuSections.java`, `GameMenu.java` | alterados | N+ 3.7.6 | MIT | Seção no painel Java e textos PT-BR. **Opcional**: a entrega padrão não troca o `classes.dex` (seção 5). |
+| `android/tools/android_profile.py` | alterado | N+ 3.7.6 | MIT | Lê a coluna `sgsr2` do perfil do jogo. |
+| `games/01006C300E9F0000/android.tsv` | alterado | N+ 3.7.6 | MIT | Linha `sgsr2 fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61` (vira `DM_ANDROID_SGSR2`). Só chaves de shader e offsets medidos, nenhum dado do jogo. |
+
+O patch legado `patches/nplus-3.7.0-sgsr2.patch` (sha256 `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`) tem a mesma
+matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
+
+## 3. Arquivos próprios desta pasta
+
+| Arquivo | Origem | Licença | Observação |
+|---|---|---|---|
+| `device/dqxi_sgsr2_apk.py` | escrito neste projeto | MIT | Só biblioteca padrão do Python; importa as ferramentas vendorizadas. |
+| `device/dqxi_sgsr2.sh` | escrito neste projeto | MIT | Script do Termux. |
+| `build/build_host.sh`, `build/safe_extract.py` | escritos neste projeto | MIT | Montagem reprodutível. |
+| `tests/test_apk_tool.py` | escrito neste projeto | MIT | APKs sintéticos feitos por `mkapk.py`; nenhum APK real. |
+| `device/nplus_apk/apksign.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `9623e827c35cd1a6e2da3ffbc3f8018fd4f187df2aed716933d9b505d837584d` |
+| `device/nplus_apk/apkupdate.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `b08f8a9f0c7dfa613e7a58b71adf925c7a1bd3df81a126d59038320b419c7cd6` |
+| `device/nplus_apk/mkapk.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `7ecd4572236d3b821d9aab19b194eea1bb53f1fdc685955df3411ef7341d3675` |
+| `device/nplus_apk/LICENSE.nxnative` | N+ 3.7.6 | MIT | sha256 `a65554a74de59bf4d2210f3d4381c67d6fc6fa78f237f83c85543773319efa7b` |
+
+## 4. O binário `libdmhost.so`
+
+- O `build.py` do N+ compila `android/lsfg/*.c` sempre que o backend é Vulkan (`build.py`, linha 124), e o binário oficial também. Logo o
+  `libdmhost.so` com SGSR 2 é, como o oficial, **obra combinada sob GPL-3.0-or-later** (`lsfg/LICENSE.md` do N+). MIT e BSD-3-Clause são
+  compatíveis com a GPL-3.0; nada aqui muda essa situação.
+- Quem distribuir o binário tem de oferecer o código correspondente: o ZIP público do N+ 3.7.6 mais o patch desta pasta, com
+  `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `8f68d03d22c9285c552e3f83f83f8c34fae2f48fabaa30437e6e8a0f6d5a4751` na
+  montagem release testada).
+- Este repositório **não distribui** o binário: nenhum `.so`, APK, ZIP de release, `Lossless.dll`, chave, `prod.keys`, firmware, jogo ou save
+  entra no Git. O `.so` fica só no aparelho e na pasta privada do Drive do dono.
+- Os shaders do LSFG nunca estão em lugar nenhum daqui: o N+ os lê em tempo de execução do `Lossless.dll` do próprio usuário.
+
+## 5. `classes.dex` (painel Java) — BLOQUEADO para reconstrução
+
+O `classes.dex` do modelo 3.7.6 (sha256 `2d7b0816…`) contém `PackImportActivity`, de `android/first-run/`, que não está no ZIP publicado.
+Um dex montado só com o código publicado perderia essa tela. Por isso a ferramenta troca **só** o `libdmhost.so` e mantém o `classes.dex`
+original, intacto e com a mesma licença. As mudanças Java ficam no patch para quando o N+ publicar essa parte, ou para quem montar o
+dex a partir de uma árvore completa.
+
+## 6. Obrigações cumpridas
+
+| Obrigação | Onde |
+|---|---|
+| BSD-3 cláusula 1 (manter o aviso no código) | Cabeçalhos dos três shaders da Qualcomm, inalterados. |
+| BSD-3 cláusula 2 (aviso na distribuição binária) | `nxnative/dm/LICENSE.sgsr2.txt`, criado pelo patch. |
+| BSD-3 cláusula 3 (não usar o nome da Qualcomm para endossar) | Nenhum texto daqui afirma endosso; "SGSR" só nomeia o algoritmo. |
+| MIT da AMD (manter o aviso) | Cabeçalho de `sgsr2_rcas.comp`. |
+| MIT do N+ (manter o aviso) | `device/nplus_apk/LICENSE.nxnative`; o patch não remove nenhum aviso. |
+| GPL-3.0-or-later (LSFG) | Arquivos do LSFG intocados; código correspondente reproduzível (seção 4); nada é distribuído. |
+| EULA da Epic | Nenhum código da Unreal; só nomes de símbolos e caminhos. |
