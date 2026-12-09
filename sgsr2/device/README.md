@@ -90,6 +90,11 @@ bash dqxi_sgsr2.sh preparar-diag
 bash dqxi_sgsr2.sh instalar
 ```
 
+**A chave do port** é a do criador do N+ que gerou o port. Se ele foi criado no próprio celular, abra o app criador do N+, vá à área
+**Assinaturas**, exporte a assinatura do Dragon Quest XI S (ou todas) e salve o `.json` em Downloads. No computador, use "Assinaturas dos
+seus jogos" > "Exportar a selecionada…". O `N-Plus-Recomp-completo.json` da pasta de saída do port **não** é a chave: ele só marca que a
+preparação terminou. A chave é privada: deixe o arquivo só no celular.
+
 Nos textos de ajuda, `<algo>` é só um exemplo de nome: nunca digite os sinais `<` e `>` (o bash os entende como "ler/gravar arquivo").
 
 Tudo o que o kit grava fica em `~/dqxi-sgsr2` (relatórios, cópias, backups e logs). Nada é enviado para fora do celular.

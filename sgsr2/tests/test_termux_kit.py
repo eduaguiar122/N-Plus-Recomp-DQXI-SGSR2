@@ -171,6 +171,7 @@ class TermuxKit(unittest.TestCase):
     def run_kit(self, *args, ok=True, extra_env=None, stdin=''):
         env = dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1',
                    FAKE_DEVICE_DIR=DEVICE, **(extra_env or {}))
+        env.pop('XDG_CONFIG_HOME', None)   # the kit's key search falls back to $HOME/.config, which is inside the test's fake home
         r = subprocess.run(['bash', SCRIPT, *args], capture_output=True, text=True, env=env, timeout=300, input=stdin)
         if ok:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -393,8 +394,28 @@ class InstallFlow(unittest.TestCase):
         r = self.kit('chave', ok=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('Assinaturas dos seus jogos', r.stdout)
+        self.assertIn("área 'Assinaturas'", r.stdout)
+        self.assertIn('ERRO: a chave do port ainda não está no celular', r.stderr)
+        self.assertNotIn('ERRO inesperado', r.stderr)   # the phone showed one here: the refusal is expected, not a kit failure
         r = self.kit('preparar-diag', ok=False)
         self.assertIn('sem a chave do port', r.stderr)
+        self.assertIn("área 'Assinaturas'", r.stdout)
+        self.assertNotIn('ERRO inesperado', r.stderr)
+        # the creator's own folder (porter/paths.py settings_root outside Windows and macOS) and a subfolder of Download are searched
+        ring = os.path.join(self.home, '.config', 'nx2android', 'signing-key-backups')
+        os.makedirs(ring)
+        with open(os.path.join(ring, 'k.json'), 'w') as f:
+            json.dump(self.key, f)
+        r = self.kit('chave')
+        self.assertIn(os.path.join(ring, 'k.json'), r.stdout)
+        os.remove(os.path.join(ring, 'k.json'))
+        sub = os.path.join(downloads, 'N-Plus')
+        os.makedirs(sub)
+        with open(os.path.join(sub, 'N-Plus-assinaturas.json'), 'w') as f:
+            json.dump({'format': 'n-plus-signing-keys', 'entries': [{'key': self.key}]}, f)
+        r = self.kit('chave')
+        self.assertIn(os.path.join(sub, 'N-Plus-assinaturas.json'), r.stdout)
+        os.remove(os.path.join(sub, 'N-Plus-assinaturas.json'))
         with open(os.path.join(downloads, 'outra chave.json'), 'w') as f:
             json.dump(self.other, f)
         with open(os.path.join(downloads, 'notas.json'), 'w') as f:

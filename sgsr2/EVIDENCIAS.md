@@ -149,6 +149,11 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | Identidade no S24 Ultra (09/12, `identidade`) | Android 17 (SDK 37), arm64-v8a; port `org.nx2a.dragonquestxide.mobile.test` **1.0.3** (versionCode 196609), Title ID `01006C300E9F0000`, motor oficial N+ 3.7.0 `3227f755…` (build ID `a9c92b010224951f`), `debuggable` false no manifesto e no Android | COMPROVADO_DEVICE |
 | Motor SGSR 2 serve para o port 1.0.3 | O perfil do N+ 3.7.6 lista 1.0.3 e 1.0.4 com o mesmo executável (`main=1719aabf…`); só a 1.0.3 com o motor `cd1217d6…` fica com o motor antigo | COMPROVADO_CODIGO; no jogo PENDENTE |
 | Kit no celular real: `copiar-apk` saía calado | SIGPIPE do `grep -m` no `dumpsys` + `pipefail`; corrigido e reproduzido no teste com saída de ~1,5 MB | COMPROVADO_DEVICE (defeito) / COMPROVADO_BUILD (correção) |
+| `copiar-apk` no aparelho com o kit 32fc671 | `base-196609.apk`, sha256 `5f9088d1…`, igual ao hash calculado no aparelho; motor `3227f755…`; debuggable=false | COMPROVADO_DEVICE |
+| `chave` no aparelho | Nenhum `.json` com a chave do certificado `9a2fce8cda3d…` nas pastas comuns. A recusa aparecia como "ERRO inesperado" (`return 1` pego pelo trap ERR); agora é um `ERRO:` normal com o texto de ajuda | COMPROVADO_DEVICE (falta a chave) / COMPROVADO_BUILD (mensagem) |
+| `N-Plus-Recomp-completo.json` na pasta de saída do port (v196608, job `f0d988dd…`) | Só marca o fim da preparação: `version`, `job`, `complete`, `created`, `apk`, `data`. Não tem chave nem certificado | COMPROVADO (conteúdo lido) |
+| Onde está a chave do port | No criador do N+ que gerou o port. Como o dono não usa computador, a pasta de saída está no celular e o pacote termina em `.mobile.test` (sufixo dos ports do criador Android no código do N+), é provável que esteja no app criador do N+ do celular, exportável pela área "Assinaturas" | INFERIDO |
+| Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | BLOQUEADO até a chave ser exportada |
 | `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
 | GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |

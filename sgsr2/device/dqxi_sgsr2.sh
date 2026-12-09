@@ -238,9 +238,18 @@ latest_apk_copy() { ls -t "$WORK"/apk/base-*.apk 2>/dev/null | head -n 1 || true
 latest_motor() { ls -t "$WORK"/motor/*/libdmhost.so 2>/dev/null | head -n 1 || true; }
 
 key_search() {   # key_search <sha256 do certificado>: arquivos .json das pastas comuns que têm a chave desse certificado (só os caminhos)
-  local -a dirs=("$HOME/storage/downloads" "$HOME/storage/shared/Download" "$HOME/storage/shared/Documents" "$HOME/storage/shared" "$WORK" "$HOME")
+  # Download e Documents com uma subpasta (o seletor de arquivos do Android às vezes cria uma); ~/.config/nx2android é onde o criador
+  # do N+ guarda a chave fora do Windows e do Mac (porter/paths.py, settings_root), caso ele tenha rodado no próprio Termux
+  local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/nx2android"
+  local -a deep=("$HOME/storage/downloads" "$HOME/storage/shared/Download" "$HOME/storage/shared/Documents")
+  local -a flat=("$HOME/storage/shared" "$WORK" "$HOME" "$cfg" "$cfg/signing-keys" "$cfg/signing-key-backups"
+                 "$cfg/developer" "$cfg/developer/signing-keys" "$cfg/developer/signing-key-backups")
   local -a files=() d f
-  for d in "${dirs[@]}"; do
+  for d in "${deep[@]}"; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*.json "$d"/*/*.json; do [[ -f "$f" ]] && files+=("$f"); done
+  done
+  for d in "${flat[@]}"; do
     [[ -d "$d" ]] || continue
     for f in "$d"/*.json; do [[ -f "$f" ]] && files+=("$f"); done
   done
@@ -248,17 +257,22 @@ key_search() {   # key_search <sha256 do certificado>: arquivos .json das pastas
   kit find-key --signer "$1" --path "${files[@]}" || true
 }
 
+key_help() {   # key_help <sha256 do certificado>: onde está a chave e como trazê-la (texto para o usuário; não procura nada)
+  echo "nenhum arquivo .json com a chave do certificado ${1:0:12}… em Downloads, Documents (e uma subpasta), ~/dqxi-sgsr2 ou ~."
+  echo "A chave fica dentro do criador do N+ que gerou o port (o app N+ no celular ou o N+ no computador). Ela não sai do APK."
+  echo "  - criador no celular (app N+ Recomp): abra a área 'Assinaturas', exporte a assinatura do Dragon Quest XI S (ou todas)"
+  echo "    e salve o arquivo .json em Downloads."
+  echo "  - criador no computador (Windows): 'Assinaturas dos seus jogos' > linha que termina em ${1:0:12} > 'Exportar a selecionada…'"
+  echo "    (ou copie %APPDATA%\\nx2android\\signing-key.json) e leve o arquivo para Downloads no celular."
+  echo "Esse arquivo é a sua chave privada: guarde só no celular e não mande para ninguém. Depois rode de novo: bash dqxi_sgsr2.sh chave"
+}
+
 cmd_chave() {   # acha o arquivo de assinaturas do N+ que tem a chave do port copiado (o arquivo nunca sai do celular)
   local apk; apk="$(latest_apk_copy)"; [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
   local signer; signer="$(jget "$apk.inspect.json" signer_sha256)"
   local found; found="$(key_search "$signer")"
-  if [[ -z "$found" ]]; then
-    echo "nenhum arquivo .json com a chave do certificado ${signer:0:12}… em Downloads, Documents, ~/dqxi-sgsr2 ou ~."
-    echo "A chave fica no computador em que o port foi criado: no N+ (Windows) abra 'Assinaturas dos seus jogos', escolha a linha"
-    echo "que termina em ${signer:0:12} e use 'Exportar a selecionada…'. O arquivo fica em %APPDATA%\\nx2android\\signing-key.json"
-    echo "se preferir copiá-lo. Coloque o arquivo em Downloads no celular e rode de novo: bash dqxi_sgsr2.sh chave"
-    return 1
-  fi
+  # sem a chave: uma recusa explicada (fail), não um "return 1", que o trap ERR mostraria como erro inesperado do kit
+  [[ -n "$found" ]] || { key_help "$signer"; fail "a chave do port ainda não está no celular (nada foi alterado)"; }
   echo "chave do port encontrada (certificado ${signer:0:12}…):"
   local f; while IFS= read -r f; do printf '  %s\n' "$f"; done <<< "$found"
 }
@@ -268,8 +282,8 @@ cmd_preparar() {
   local apk; apk="$(latest_apk_copy)"
   [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
   if [[ -z "$key" || "$key" == auto ]]; then
-    local found; found="$(key_search "$(jget "$apk.inspect.json" signer_sha256)")"; key="${found%%$'\n'*}"
-    [[ -n "$key" ]] || { cmd_chave || true; fail "sem a chave do port não dá para gerar o APK (o Android recusaria outra assinatura)"; }
+    local signer found; signer="$(jget "$apk.inspect.json" signer_sha256)"; found="$(key_search "$signer")"; key="${found%%$'\n'*}"
+    [[ -n "$key" ]] || { key_help "$signer"; fail "sem a chave do port não dá para gerar o APK (o Android recusaria outra assinatura)"; }
     echo "chave: $key"
   fi
   if [[ -z "$host" || "$host" == ultimo ]]; then

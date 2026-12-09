@@ -417,6 +417,37 @@ recusa, e que não é este caso. O shader que o SGSR 2 substitui (`bf89a9ea913b4
 - `<data>` nas instruções foi digitado literalmente. Agora `preparar-diag` e `instalar` funcionam sem caminhos.
 - O comando novo `chave` procura em Downloads/Documents o arquivo de assinaturas que tem a chave do certificado instalado. Ele mostra só
   o caminho, e o arquivo nunca sai do celular.
-- A chave fica no computador onde o port foi criado: `%APPDATA%\nx2android\signing-key.json` no Windows (`porter/paths.py` 35–36), ou
-  a exportação da tela "Assinaturas dos seus jogos" do N+ (`gui/signatures.py`).
+- A chave fica no criador do N+ que gerou o port. No Windows é `%APPDATA%\nx2android\signing-key.json` (`porter/paths.py`, `settings_root`
+  e `signing_key`), ou a exportação da tela "Assinaturas dos seus jogos" (`gui/signatures.py`, nomes `N-Plus-assinaturas.json` /
+  `N-Plus-chave-<16 hex>.json`). Ver 12.1 para o criador no celular.
+
+### 12.1 Segunda rodada no aparelho (09/12/2026, commit 32fc671)
+
+| Passo | Resultado |
+|---|---|
+| `git pull` | 3cda494 → 32fc671 no Termux |
+| `copiar-apk` | **COMPROVADO_DEVICE.** `base-196609.apk`, sha256 `5f9088d1…`, igual ao hash calculado no aparelho; motor `3227f755…` (oficial N+ 3.7.0); debuggable=false. O defeito do código 141 não voltou. |
+| `chave` | Nenhum `.json` com a chave do certificado `9a2fce8cda3d…` em Downloads, Documents, `~/dqxi-sgsr2` ou `~`. |
+
+**Defeito novo e corrigido:** quando não acha a chave, o `chave` terminava com `return 1`. O `trap ERR` (seção 12) tratou esse retorno
+como falha não prevista e mostrou "ERRO inesperado (código 1) … return 1". A recusa era correta, mas a mensagem estava errada. Agora o
+texto de ajuda fica em `key_help`, e a recusa usa `fail` (mensagem `ERRO:` normal, sem o trap). O `preparar` usa o mesmo texto. O teste
+`test_key_and_engine_found_without_typing_paths` confere que não aparece "ERRO inesperado" nesse caso.
+
+**Onde está a chave deste port (INFERIDO):**
+- O README do N+ 3.7.6 diz que a preparação pode ser feita "no próprio celular ou no computador": há um criador Android
+  (`N-Plus-Recomp-<versão>-android-arm64.apk`) com uma área **Assinaturas** para levar as chaves de um criador ao outro.
+- O `apk_signing_keys.py` diz "Keep this file byte-identical to the Android adapter copy". O backup que ele exporta é o formato
+  `n-plus-signing-keys` (`export_backup`), que o kit já lê.
+- O sufixo `.mobile.test` do pacote só aparece no código do N+ em ports do criador Android (`porter/motor_base.py`, `org.nx2a.plarceus.mobile.test`,
+  "the 3.6.1 Xclipse diagnostic Creator"). O dono não usa notebook.
+- O dono mostrou a pasta de saída do port no armazenamento do celular (`…-v196608-f0d988dd/`: `DragonQuestXISMods.apk`, `DragonQuestXISMods-data/`, `N-Plus-Recomp-completo.json`). O `.json` só marca o fim da preparação (`version`, `job`, `complete`, `created`, `apk`, `data`): não é a chave. Ele não é escrito pelo porter Python publicado, o que reforça que veio do criador Android.
+- Conclusão provável: a chave está **dentro do app criador do N+ no próprio celular**, na área privada do app. O `adb` não lê essa área
+  sem root, e o kit não tenta. O caminho é o dono exportar a assinatura pelo próprio criador para Downloads.
+- O kit agora também procura uma subpasta de Download/Documents e `~/.config/nx2android` (com `signing-keys/`, `signing-key-backups/` e
+  `developer/`), que é onde o criador guarda a chave fora do Windows e do Mac.
+
+**Sem a chave original não há instalação por cima** (BLOQUEADO até o dono exportar). A chave privada não sai do APK
+(`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
+dados do app. O kit nunca faz isso.
 
