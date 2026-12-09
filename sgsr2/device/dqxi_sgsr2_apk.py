@@ -4,13 +4,16 @@ N+ "Atualizar" tab does: same package, same signer, versionCode + 1, everything 
 (RomFS, shaders, mods, icons, driver, classes.dex). Saves and the PT-BR mod live in the app's data and
 are kept by Android on an update install.
 
-    dqxi_sgsr2_apk.py inspect --apk base.apk
-    dqxi_sgsr2_apk.py build   --apk base.apk --key KEY.json --host libdmhost.so --out DIR
+    dqxi_sgsr2_apk.py inspect   --apk base.apk
+    dqxi_sgsr2_apk.py build     --apk base.apk --key KEY.json --host libdmhost.so --out DIR [--debuggable]
+    dqxi_sgsr2_apk.py preflight --apk NEW.apk --installed INSTALLED.apk     (checks before an install; changes nothing)
 
 `build` writes two APKs and a receipt into DIR:
-    dqxi-sgsr2.apk     the port with the SGSR 2 engine (versionCode + 1)
-    dqxi-restore.apk   the port with its ORIGINAL engine (versionCode + 2): the way back, installable over either
-    receipt.json       hashes only (no key material)
+    dqxi-sgsr2.apk     the port with the SGSR 2 engine (versionCode + 1), manifest as the original
+                       (with --debuggable: dqxi-sgsr2-debuggable.apk, the same with <application android:debuggable="true">,
+                       for run-as, debug layers and a debugger; not for performance measurements)
+    dqxi-restore.apk   the port with its ORIGINAL engine and ORIGINAL manifest (versionCode + 2): the way back, installable over either
+    receipt.json       hashes, identity and versions only (no key material)
 
 KEY.json is the N+ signing key of this port: the creator's signing-key.json, or a signature backup exported
 from N+ (format "n-plus-signing-keys"). The tool only selects the entry whose certificate signed the APK;
@@ -57,15 +60,18 @@ class Refused(Exception):
     pass
 
 
-def _load(name):
-    sys.path.insert(0, str(HERE / 'nplus_apk'))
+def _load(name, folder='nplus_apk'):
+    sys.path.insert(0, str(HERE / folder))
     try:
-        spec = importlib.util.spec_from_file_location(name, HERE / 'nplus_apk' / (name + '.py'))
+        spec = importlib.util.spec_from_file_location(name, HERE / folder / (name + '.py'))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
     finally:
         sys.path.pop(0)
+
+
+ax = _load('axml_edit', '.')   # strict manifest reader and the android:debuggable editor (this folder)
 
 
 def sha256(data):
@@ -118,6 +124,45 @@ def _rsa_from_spki(spki):
     t1, n, p = _der(seq, 0)
     t2, e, _ = _der(seq, p)
     return int.from_bytes(n, 'big'), int.from_bytes(e, 'big')
+
+
+def cert_public_key(cert):
+    """(n, e) of the RSA key in an X.509 certificate's SubjectPublicKeyInfo (DER walk, no library)."""
+    try:
+        _, tbs_cert, _ = _der(cert, 0)
+        _, tbs, _ = _der(tbs_cert, 0)
+        fields, p = [], 0
+        while p < len(tbs):
+            tag, body, p2 = _der(tbs, p)
+            fields.append((tag, tbs[p:p2]))
+            p = p2
+        if fields and fields[0][0] == 0xa0:   # [0] version
+            fields = fields[1:]
+        # serial, signature algorithm, issuer, validity, subject, subjectPublicKeyInfo
+        return _rsa_from_spki(fields[5][1])
+    except (IndexError, ValueError):
+        raise Refused('certificado ilegível')
+
+
+def elf_build_id(blob):
+    """The GNU build ID (hex) of an ELF64 little-endian file, from its PT_NOTE segments, or None."""
+    if blob[:4] != b'\x7fELF' or blob[4] != 2 or blob[5] != 1:
+        return None
+    phoff, = struct.unpack_from('<Q', blob, 32)
+    phentsize, phnum = struct.unpack_from('<HH', blob, 54)
+    for i in range(phnum):
+        p_type, _flags, p_off, _va, _pa, p_filesz = struct.unpack_from('<IIQQQQ', blob, phoff + i * phentsize)
+        if p_type != 4:   # PT_NOTE
+            continue
+        pos, end = p_off, p_off + p_filesz
+        while pos + 12 <= end:
+            namesz, descsz, ntype = struct.unpack_from('<III', blob, pos)
+            name = blob[pos + 12:pos + 12 + namesz]
+            desc_at = pos + 12 + ((namesz + 3) & ~3)
+            if ntype == 3 and name.rstrip(b'\0') == b'GNU':
+                return blob[desc_at:desc_at + descsz].hex()
+            pos = desc_at + ((descsz + 3) & ~3)
+    return None
 
 
 def verify_v2(apk_path):
@@ -184,12 +229,33 @@ def inspect(apk):
     upd = _load('apkupdate')
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
-        info = upd.inspect_axml(z.read('AndroidManifest.xml'))
+        if len(names) != len(set(names)):
+            raise Refused('o APK tem entradas repetidas')
+        if 'AndroidManifest.xml' not in names:
+            raise Refused('o APK não tem AndroidManifest.xml')
+        manifest = z.read('AndroidManifest.xml')
+        try:
+            info = upd.inspect_axml(manifest)
+            strict = ax.summary(manifest)   # a second, independent and strict reading of the same manifest
+        except ValueError as e:
+            raise Refused('manifesto ilegível: %s' % e)
         info.pop('_code_offsets', None)
-        info['host_sha256'] = sha256(z.read(HOST)) if HOST in names else None
+        for k in ('package', 'version_code', 'version_name', 'title_id'):
+            if (strict[k] or None) != (info[k] or None):
+                raise Refused('as duas leituras do manifesto discordam em %s' % k)
+        info['debuggable'] = strict['debuggable']
+        info['permissions'] = strict['permissions']
+        info['components'] = strict['components']
+        info['manifest_sha256'] = sha256(manifest)
+        host = z.read(HOST) if HOST in names else None
+        info['host_sha256'] = sha256(host) if host else None
+        info['host_build_id'] = elf_build_id(host) if host else None
+        info['host_sgsr2'] = bool(host and SGSR2_MARKER in host)
+        info['host_dqxi_profile'] = bool(host and PROFILE_MARKER in host)
         info['has_scoped_rule'] = SCOPED in names
         info['compat_hosts'] = z.read(COMPAT).decode('ascii', 'ignore').split() if COMPAT in names else []
         info['has_classes_dex'] = 'classes.dex' in names
+        info['classes_dex_sha256'] = sha256(z.read('classes.dex')) if 'classes.dex' in names else None
     info['signer_sha256'], _ = verify_v2(apk)
     info['apk_sha256'] = sha256_file(apk)
     return info
@@ -210,7 +276,7 @@ def select_key(path, signer):
         if sha256(cert) != signer:
             continue
         n, e, d = int(key['n']), int(key['e']), int(key['d'])
-        if n.to_bytes((n.bit_length() + 7) // 8, 'big') not in cert:
+        if cert_public_key(cert) != (n, e):
             raise Refused('a chave encontrada não corresponde ao próprio certificado')
         probe = int.from_bytes(hashlib.sha256(cert).digest(), 'big') % n
         if pow(pow(probe, d, n), e, n) != probe:
@@ -223,41 +289,82 @@ def check_host(host_path):
     blob = Path(host_path).read_bytes()
     if blob[:4] != b'\x7fELF' or blob[4] != 2 or struct.unpack_from('<H', blob, 18)[0] != 183:
         raise Refused('o motor escolhido não é uma biblioteca ARM64')
-    return {'sha256': sha256(blob), 'sgsr2': SGSR2_MARKER in blob, 'dqxi_profile': PROFILE_MARKER in blob}
+    return {'sha256': sha256(blob), 'sgsr2': SGSR2_MARKER in blob, 'dqxi_profile': PROFILE_MARKER in blob, 'build_id': elf_build_id(blob)}
 
 
 # ---------------- build ----------------
-def _repack(upd, src, out, keyfile, host, compat, version_code):
-    return upd.update_apk(str(src), str(out), str(keyfile), str(host), dex_path=None,
-                          compat_hosts=sorted(compat), extra_sos=(), version_code=version_code)
+def _manifest_patcher(original_patch, debuggable):
+    """N+'s versionCode patch, then (when asked) android:debuggable = true, then a strict check of the result: this runs inside
+    apkupdate.update_apk after it read the manifest and before it signs, so a manifest that fails the check is never signed."""
+    def patch(raw, new_code):
+        out, info = original_patch(raw, new_code)
+        if debuggable:
+            out = ax.set_debuggable(out, True)
+        ax.check_changes(raw, out, version_code=new_code, debuggable_to=True if debuggable else None)
+        return out, info
+    return patch
 
 
-def _verify_output(src, out, info, host_sha, version_code, compat):
+def _repack(upd, src, out, keyfile, host, compat, version_code, debuggable=False):
+    original = upd.patch_axml_version_code
+    upd.patch_axml_version_code = _manifest_patcher(original, debuggable)   # this module instance only (_load gives a fresh one)
+    try:
+        return upd.update_apk(str(src), str(out), str(keyfile), str(host), dex_path=None,
+                              compat_hosts=sorted(compat), extra_sos=(), version_code=version_code)
+    except ax.AxmlError as e:
+        raise Refused('manifesto: %s' % e)
+    finally:
+        upd.patch_axml_version_code = original
+
+
+def _files(z):
+    names = [i.filename for i in z.infolist()]
+    if len(names) != len(set(names)):
+        raise Refused('APK com entradas repetidas')
+    return {n for n in names if not n.startswith('META-INF/') and not n.endswith('/')}
+
+
+def _verify_output(src, out, info, host_sha, version_code, compat, debuggable_to=None):
+    """Everything about the generated APK, read back from the file: signature, manifest (only versionCode and, when asked,
+    android:debuggable may differ), engine, compatibility list, and every other entry byte-identical to the original."""
     upd = _load('apkupdate')
     signer, _ = verify_v2(out)
     if signer != info['signer_sha256']:
         raise Refused('a assinatura gerada diverge da original (APK descartado)')
     with zipfile.ZipFile(src) as a, zipfile.ZipFile(out) as b:
-        new = upd.inspect_axml(b.read('AndroidManifest.xml'))
-        if new['package'] != info['package'] or new['version_code'] != version_code:
+        old_m, new_m = a.read('AndroidManifest.xml'), b.read('AndroidManifest.xml')
+        try:
+            s = ax.check_changes(old_m, new_m, version_code=version_code, debuggable_to=debuggable_to)
+        except ax.AxmlError as e:
+            raise Refused('manifesto do APK gerado: %s' % e)
+        new = upd.inspect_axml(new_m)
+        if new['package'] != info['package'] or new['version_code'] != version_code or s['package'] != info['package']:
             raise Refused('pacote ou versionCode inesperado no APK gerado')
+        if (s['title_id'] or '') != (info['title_id'] or '') or s['version_name'] != info['version_name']:
+            raise Refused('Title ID ou versionName mudou no APK gerado')
+        if s['permissions'] != info['permissions'] or s['components'] != info['components']:
+            raise Refused('permissões ou componentes mudaram no APK gerado')
+        want_dbg = info['debuggable'] if debuggable_to is None else debuggable_to
+        if s['debuggable'] != want_dbg:
+            raise Refused('android:debuggable inesperado no APK gerado')
         if sha256(b.read(HOST)) != host_sha:
             raise Refused('o motor dentro do APK gerado não é o escolhido')
         listed = set(b.read(COMPAT).decode('ascii').split())
         if not compat <= listed:
             raise Refused('lista de motores compatíveis incompleta no APK gerado')
         skip = {'AndroidManifest.xml', HOST, COMPAT}
-        an = {i.filename for i in a.infolist() if not i.filename.startswith('META-INF/') and not i.filename.endswith('/')}
-        bn = {i.filename for i in b.infolist() if not i.filename.startswith('META-INF/') and not i.filename.endswith('/')}
+        an, bn = _files(a), _files(b)
         if an - {SCOPED} != bn - ({COMPAT} - an):
             raise Refused('o APK gerado não tem os mesmos arquivos do original')
         for name in sorted(an - skip - {SCOPED}):
             if a.read(name) != b.read(name):
                 raise Refused('arquivo alterado sem motivo: ' + name)
+    return s
 
 
 def build(args):
     upd = _load('apkupdate')
+    debuggable = bool(getattr(args, 'debuggable', False))
     src = Path(args.apk).resolve()
     info = inspect(src)
     if (info.get('title_id') or '').upper() != DQXI:
@@ -266,20 +373,30 @@ def build(args):
         raise Refused('este port usa o motor 1.0.3 com o perfil antigo; o próprio N+ não troca esse motor')
     if info['has_scoped_rule']:
         raise Refused('o APK tem uma regra de dados vinculada ao motor atual (nx2-compatible-data.json); troca não suportada')
+    if info['host_sgsr2']:
+        raise Refused('o APK de entrada já tem um motor SGSR 2: instale antes o dqxi-restore.apk e copie o APK de novo')
     if info['host_sha256'] not in KNOWN_SOURCE_HOSTS and not args.allow_unknown_source:
         raise Refused('o motor instalado (%s) não está na lista do N+ 3.7.6 para o DQXI; atualize o port pelo N+ 3.7.6 '
                       'primeiro, ou use --allow-unknown-source se souber o que faz' % info['host_sha256'])
     host = check_host(args.host)
     if not host['dqxi_profile'] or not host['sgsr2']:
         raise Refused('o motor escolhido não é o build SGSR 2 do DQXI para o N+ 3.7.6')
+    if info['version_code'] + 2 > 0x7fffffff:
+        raise Refused('versionCode do APK de entrada alto demais')
     key = select_key(args.key, info['signer_sha256'])
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     compat = set(KNOWN_SOURCE_HOSTS) | {info['host_sha256']}
-    receipt = {'format': 'dqxi-sgsr2-apk-receipt', 'version': 1, 'package': info['package'],
+    with zipfile.ZipFile(src) as z:
+        original_host_bytes = z.read(HOST)
+    receipt = {'format': 'dqxi-sgsr2-apk-receipt', 'version': 2, 'package': info['package'],
                'title_id': info['title_id'], 'version_name': info['version_name'],
-               'input': {'apk_sha256': info['apk_sha256'], 'version_code': info['version_code'],
-                         'host_sha256': info['host_sha256'], 'signer_sha256': info['signer_sha256']}}
+               'certificate_sha256': info['signer_sha256'],
+               'input': {'apk_sha256': info['apk_sha256'], 'version_code': info['version_code'], 'debuggable': info['debuggable'],
+                         'host_sha256': info['host_sha256'], 'host_build_id': info['host_build_id'],
+                         'signer_sha256': info['signer_sha256'], 'manifest_sha256': info['manifest_sha256']},
+               'sgsr2_host': {'sha256': host['sha256'], 'build_id': host['build_id']}}
+    sg_name = 'dqxi-sgsr2-debuggable.apk' if debuggable else 'dqxi-sgsr2.apk'
     with tempfile.TemporaryDirectory(prefix='dqxi-sgsr2-') as tmp:
         tmp = Path(tmp)
         os.chmod(tmp, 0o700)
@@ -288,24 +405,52 @@ def build(args):
         with os.fdopen(fd, 'w') as f:
             json.dump(key, f)
         original_host = tmp / 'original-libdmhost.so'
-        with zipfile.ZipFile(src) as z:
-            original_host.write_bytes(z.read(HOST))
+        original_host.write_bytes(original_host_bytes)
         try:
-            plan = [('dqxi-sgsr2.apk', Path(args.host).resolve(), host['sha256'], info['version_code'] + 1),
-                    ('dqxi-restore.apk', original_host, info['host_sha256'], info['version_code'] + 2)]
-            for name, host_path, host_sha, code in plan:
+            plan = [(sg_name, Path(args.host).resolve(), host['sha256'], host['build_id'], info['version_code'] + 1, True if debuggable else None),
+                    ('dqxi-restore.apk', original_host, info['host_sha256'], info['host_build_id'], info['version_code'] + 2, None)]
+            for name, host_path, host_sha, build_id, code, dbg in plan:
                 staged = tmp / name
-                _repack(upd, src, staged, keyfile, host_path, compat | {host_sha}, code)
-                _verify_output(src, staged, info, host_sha, code, compat | {host_sha})
+                _repack(upd, src, staged, keyfile, host_path, compat | {host_sha}, code, debuggable=bool(dbg))
+                s = _verify_output(src, staged, info, host_sha, code, compat | {host_sha}, debuggable_to=dbg)
                 final = out_dir / name
                 os.replace(staged, final) if staged.stat().st_dev == out_dir.stat().st_dev else final.write_bytes(staged.read_bytes())
-                receipt[name] = {'apk_sha256': sha256_file(final), 'version_code': code, 'host_sha256': host_sha}
+                receipt[name] = {'apk_sha256': sha256_file(final), 'version_code': code, 'debuggable': s['debuggable'],
+                                 'host_sha256': host_sha, 'host_build_id': build_id, 'signer_sha256': info['signer_sha256']}
         finally:
             with open(keyfile, 'r+b') as f:
                 f.write(b'\0' * max(1, os.path.getsize(keyfile)))
             keyfile.unlink()
     (out_dir / 'receipt.json').write_text(json.dumps(receipt, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     return receipt
+
+
+def preflight(new_apk, installed_apk, allow_unknown_host=False):
+    """Checks before `adb install -r NEW` over the installed port (its copy pulled just before). Changes nothing."""
+    new, old = inspect(new_apk), inspect(installed_apk)
+    if new['signer_sha256'] != old['signer_sha256']:
+        raise Refused('o certificado do APK novo não é o do port instalado: o Android recusaria (e desinstalar apagaria os saves)')
+    if new['package'] != old['package']:
+        raise Refused('pacote diferente do instalado (%s × %s)' % (new['package'], old['package']))
+    if (new['title_id'] or '').upper() != DQXI or (old['title_id'] or '').upper() != DQXI:
+        raise Refused('não é o port do DQXI S (Title ID %s)' % new['title_id'])
+    if new['version_name'] != old['version_name']:
+        raise Refused('versão do jogo diferente (%s × %s)' % (new['version_name'], old['version_name']))
+    if new['version_code'] <= old['version_code']:
+        raise Refused('versionCode %d não é maior que o instalado (%d): o Android recusaria' % (new['version_code'], old['version_code']))
+    sg = new['host_sgsr2'] and new['host_dqxi_profile']
+    # an original engine is accepted when N+ 3.7.6 lists it for DQXI, or when the installed APK names it as compatible
+    # (dqxi-sgsr2*.apk lists the engine it replaced: that is how dqxi-restore.apk goes back over it)
+    known = new['host_sha256'] in KNOWN_SOURCE_HOSTS or new['host_sha256'] in old['compat_hosts']
+    if not sg and not known and not allow_unknown_host:
+        raise Refused('o motor do APK novo não é o SGSR 2 do DQXI nem um motor do N+ 3.7.6 para o DQXI')
+    if new['host_sgsr2'] and not new['host_dqxi_profile']:
+        raise Refused('motor SGSR 2 sem o perfil do DQXI')
+    return {'package': new['package'], 'title_id': new['title_id'], 'version_name': new['version_name'],
+            'installed_version_code': old['version_code'], 'new_version_code': new['version_code'],
+            'installed_debuggable': old['debuggable'], 'new_debuggable': new['debuggable'],
+            'installed_host_sha256': old['host_sha256'], 'new_host_sha256': new['host_sha256'], 'new_host_build_id': new['host_build_id'],
+            'new_host_kind': 'sgsr2' if sg else 'original', 'signer_sha256': new['signer_sha256'], 'new_apk_sha256': new['apk_sha256']}
 
 
 def main(argv=None):
@@ -319,17 +464,25 @@ def main(argv=None):
     b.add_argument('--host', required=True)
     b.add_argument('--out', required=True)
     b.add_argument('--allow-unknown-source', action='store_true')
+    b.add_argument('--debuggable', action='store_true', help='SGSR 2 APK with android:debuggable="true" (diagnostics; restore keeps the original)')
+    f = sub.add_parser('preflight')
+    f.add_argument('--apk', required=True)
+    f.add_argument('--installed', required=True)
+    f.add_argument('--allow-unknown-host', action='store_true')
     a = p.parse_args(argv)
     try:
         if a.cmd == 'inspect':
             info = inspect(a.apk)
             info['known_source_host'] = info['host_sha256'] in KNOWN_SOURCE_HOSTS
             print(json.dumps(info, indent=1, sort_keys=True))
+        elif a.cmd == 'preflight':
+            print(json.dumps(preflight(a.apk, a.installed, a.allow_unknown_host), indent=1, sort_keys=True))
         else:
             r = build(a)
             print(json.dumps(r, indent=1, sort_keys=True))
-            print('OK: instale dqxi-sgsr2.apk por cima do port (mesma assinatura: saves, mods e tradução ficam). '
-                  'Para voltar, instale dqxi-restore.apk.')
+            sg = 'dqxi-sgsr2-debuggable.apk' if a.debuggable else 'dqxi-sgsr2.apk'
+            print('OK: instale %s por cima do port (mesma assinatura: saves, mods e tradução ficam). '
+                  'Para voltar, instale dqxi-restore.apk.' % sg)
     except Refused as e:
         print('RECUSADO: ' + str(e), file=sys.stderr)
         return 2
