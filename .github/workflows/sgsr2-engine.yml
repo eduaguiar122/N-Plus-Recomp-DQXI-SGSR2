@@ -1,0 +1,88 @@
+name: DQXI SGSR2 engine (N+ 3.7.6, release + symbols)
+
+# Builds the DQXI S SGSR 2 engine from the official N+ 3.7.6 release ZIP (SHA-256 pinned) + sgsr2/patches/nplus-3.7.6-sgsr2.patch,
+# with Android NDK r27c (SHA-1 pinned), on a clean runner: nothing is reused from another commit or run.
+# Publishes two short-lived artifacts: the engine to install (libdmhost.so + receipt + SHA256SUMS) and its separate symbols
+# (libdmhost.so.debug, for LLDB / ndk-stack; never installed). No APK, key, ROM, save or game file is involved.
+
+on:
+  push:
+    branches:
+      - dqxi/sgsr2-debuggable
+    paths:
+      - .github/workflows/sgsr2-engine.yml
+      - sgsr2/patches/nplus-3.7.6-sgsr2.patch
+      - sgsr2/build/**
+      - sgsr2/device/**
+      - sgsr2/tests/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sgsr2-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out this commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tests (APK packager, manifest editor, Termux kit, parsers)
+        run: |
+          set -euo pipefail
+          python3 --version
+          # aapt2 and apksigner from the runner's Android SDK read the generated APKs independently
+          if [ -n "${ANDROID_HOME:-}" ] && ls -d "$ANDROID_HOME"/build-tools/*/ >/dev/null 2>&1; then
+            export ANDROID_BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+            echo "independent tools: $ANDROID_BUILD_TOOLS"
+          fi
+          PYTHONDONTWRITEBYTECODE=1 python3 -B -I -m unittest discover -s sgsr2/tests -p 'test_*.py' -v
+
+      - name: Build the rev .3 release (reference)
+        run: |
+          set -euo pipefail
+          unset NDK
+          WORK="$RUNNER_TEMP/sgsr2" bash sgsr2/build/build_host.sh 3.7.6
+
+      - name: Build the same release with separate symbols
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/sgsr2" NDK="$RUNNER_TEMP/sgsr2/android-ndk-r27c" bash sgsr2/build/build_host.sh 3.7.6 --symbols
+
+      - name: Compare, hash and write the receipt
+        run: |
+          set -euo pipefail
+          NDK="$RUNNER_TEMP/sgsr2/android-ndk-r27c"
+          python3 -B -I sgsr2/build/engine_receipt.py --work "$RUNNER_TEMP/sgsr2" --version 3.7.6 --commit "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/artifacts" --llvm "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" --ndk "$NDK"
+          (cd "$RUNNER_TEMP/artifacts/engine" && sha256sum -c SHA256SUMS.txt)
+          (cd "$RUNNER_TEMP/artifacts/symbols" && sha256sum -c SHA256SUMS.txt)
+          {
+            echo "### DQXI SGSR2 engine"
+            echo '```'
+            cat "$RUNNER_TEMP/artifacts/engine/SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the engine (install this one)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dqxi-sgsr2-engine-${{ github.sha }}
+          path: ${{ runner.temp }}/artifacts/engine/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload the symbols (PC / LLDB only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dqxi-sgsr2-symbols-${{ github.sha }}
+          path: ${{ runner.temp }}/artifacts/symbols/
+          retention-days: 14
+          if-no-files-found: error

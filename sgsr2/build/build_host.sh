@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Reproducible build of the DQXI S SGSR 2 engine (libdmhost.so) from the official N+ Recomp release + this patch.
 #
-#   sgsr2/build/build_host.sh [3.7.6|3.7.0] [--debug]
+#   sgsr2/build/build_host.sh [3.7.6|3.7.0] [--symbols|--debug]
+#
+#   (none)     release: optimized, stripped, DM_RELEASE (the rev .3 release engine, sha256 3e7eeec9... for 3.7.6)
+#   --symbols  the same release build compiled with -g as well: libdmhost.so stripped + libdmhost.so.debug (same GNU build ID; 3.7.6 only).
+#              The installed library is optimized like the release; the .debug file stays on the PC / in the Actions artifact for LLDB.
+#   --debug    -O2 with debug information inside, no DM_RELEASE (DM_CTL works). Never for performance measurements.
 #
 # 1. downloads the official N+ Windows release ZIP (public GitHub release) and checks its SHA-256;
 # 2. extracts ONLY N-Plus-Recomp/nxnative/ (sources; nothing from the ZIP is executed except N+'s own build.py);
@@ -9,10 +14,16 @@
 # 4. builds with Android NDK r27c (the revision N+ pins in porter/toolchain.py), downloading it if NDK is unset;
 # 5. prints the hashes and checks that game_profile.h equals the profile_h of the official DQXI template.
 #
-# Output: $WORK/out-<version>-<release|debug>/libdmhost.so (default WORK=./_sgsr2_build). Never commit it.
+# Output: $WORK/out-<version>-<release|release-symbols|debug>/libdmhost.so (default WORK=./_sgsr2_build). Never commit it.
 # Needs: bash, curl, unzip, python3, git (for git apply). Linux x86-64 or ARM64 with an NDK for it.
 set -Eeuo pipefail
-VERSION="${1:-3.7.6}"; MODE=release; [[ "${2:-}" == --debug ]] && MODE=debug
+VERSION="${1:-3.7.6}"; MODE=release
+case "${2:-}" in
+  '') ;;
+  --debug) MODE=debug ;;
+  --symbols) MODE=release-symbols; [[ "$VERSION" == 3.7.6 ]] || { echo "--symbols needs the 3.7.6 patch" >&2; exit 2; } ;;
+  *) echo "unknown option: $2 (use --symbols or --debug)" >&2; exit 2 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="${WORK:-$PWD/_sgsr2_build}"
 case "$VERSION" in
@@ -53,6 +64,7 @@ grep -q 'Pkg.Revision = 27.2.12479018' "$NDK/source.properties" || echo "WARNING
 OUT="$WORK/out-$VERSION-$MODE"
 ARGS=(--game 01006C300E9F0000 --lib --ndk "$NDK" --out "$OUT")
 [[ "$MODE" == release ]] && ARGS+=(--release)
+[[ "$MODE" == release-symbols ]] && ARGS+=(--release --symbols)
 (cd "$SRC/N-Plus-Recomp/nxnative/dm/android" && python3 build.py "${ARGS[@]}")
 
 GOT_PROFILE="$(sha256sum "$OUT/gen/01006C300E9F0000/game_profile.h" | cut -d' ' -f1)"
@@ -60,4 +72,9 @@ echo "libdmhost.so  $(sha256sum "$OUT/libdmhost.so" | cut -d' ' -f1)  $(stat -c 
 echo "game_profile.h $GOT_PROFILE"
 if [[ "$GOT_PROFILE" != "$PROFILE_H" ]]; then echo "profile_h differs from the official DQXI template: do not install" >&2; exit 1; fi
 grep -q 'DM_ANDROID_SGSR2 "fs=' "$OUT/gen/01006C300E9F0000/android_profile.h" || { echo "SGSR 2 profile row missing" >&2; exit 1; }
+python3 -I "$HERE/../device/dqxi_sgsr2_apk.py" check-host --host "$OUT/libdmhost.so" || { echo "the engine lacks the SGSR 2 / DQXI profile markers" >&2; exit 1; }
+if [[ "$MODE" == release-symbols ]]; then
+  python3 -I "$HERE/elf_check.py" pair "$OUT/libdmhost.so" "$OUT/libdmhost.so.debug" || { echo "libdmhost.so.debug does not pair with libdmhost.so" >&2; exit 1; }
+  echo "libdmhost.so.debug  $(sha256sum "$OUT/libdmhost.so.debug" | cut -d' ' -f1)  $(stat -c %s "$OUT/libdmhost.so.debug") bytes"
+fi
 echo "OK: $OUT/libdmhost.so"

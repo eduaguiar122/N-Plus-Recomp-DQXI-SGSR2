@@ -7,6 +7,7 @@ are kept by Android on an update install.
     dqxi_sgsr2_apk.py inspect   --apk base.apk
     dqxi_sgsr2_apk.py build     --apk base.apk --key KEY.json --host libdmhost.so --out DIR [--debuggable]
     dqxi_sgsr2_apk.py preflight --apk NEW.apk --installed INSTALLED.apk     (checks before an install; changes nothing)
+    dqxi_sgsr2_apk.py check-host --host libdmhost.so                        (ARM64, SGSR 2 and DQXI profile markers, build ID)
 
 `build` writes two APKs and a receipt into DIR:
     dqxi-sgsr2.apk     the port with the SGSR 2 engine (versionCode + 1), manifest as the original
@@ -469,9 +470,16 @@ def main(argv=None):
     f.add_argument('--apk', required=True)
     f.add_argument('--installed', required=True)
     f.add_argument('--allow-unknown-host', action='store_true')
+    c = sub.add_parser('check-host')
+    c.add_argument('--host', required=True)
     a = p.parse_args(argv)
     try:
-        if a.cmd == 'inspect':
+        if a.cmd == 'check-host':
+            h = check_host(a.host)
+            print(json.dumps(h, indent=1, sort_keys=True))
+            if not (h['sgsr2'] and h['dqxi_profile']):
+                raise Refused('o motor não tem as marcas do SGSR 2 e do perfil do DQXI')
+        elif a.cmd == 'inspect':
             info = inspect(a.apk)
             info['known_source_host'] = info['host_sha256'] in KNOWN_SOURCE_HOSTS
             print(json.dumps(info, indent=1, sort_keys=True))
