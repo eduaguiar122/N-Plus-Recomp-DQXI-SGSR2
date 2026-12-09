@@ -21,15 +21,18 @@ Ambiente de build: Linux x86-64; Android NDK r27c (27.2.12479018); Python 3; gls
 | Build | SHA-256 | Tamanho | Classe |
 | --- | --- | --- | --- |
 | 3.7.6 pristino, release (r27c, O2) | `e82d1dfd2074aec0dbe07233cd1174747f27e0e6bb4fb53fe06316b792d59a73` | 2 955 672 | COMPROVADO_BUILD |
-| **3.7.6 + SGSR 2, release** (`nplus-3.7.6-2026-12-09.2`) | **`fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1`** | 3 038 744 | COMPROVADO_BUILD. Reproduzido duas vezes, em pastas separadas: árvore de trabalho e `build/build_host.sh` a partir do ZIP |
-| 3.7.6 + SGSR 2, debug (`.2`) | `1313e1c264390b2e21edce3be360ab60f794a864855c376ec84cd4434d4b4f23` | 12 043 616 | COMPROVADO_BUILD |
+| **3.7.6 + SGSR 2 + 60 FPS/resolução, release** (`nplus-3.7.6-2026-12-09.3`) | **`3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb`** | 3 048 864 | COMPROVADO_BUILD. Reproduzido três vezes, em pastas separadas: árvore de trabalho (duas) e `build/build_host.sh` a partir do ZIP oficial + patch |
+| 3.7.6 + SGSR 2 + 60 FPS/resolução, debug (`.3`) | `01250c4782c8b51803ab797c2f934a032416f02812da62eca003585f21001d8f` | 12 073 272 | COMPROVADO_BUILD |
+| 3.7.6 + SGSR 2, release (`.2`) | `fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1` | 3 038 744 | COMPROVADO_BUILD; substituído pelo `.3` |
+| 3.7.6 + SGSR 2, debug (`.2`) | `1313e1c264390b2e21edce3be360ab60f794a864855c376ec84cd4434d4b4f23` | 12 043 616 | COMPROVADO_BUILD; substituído pelo `.3` |
 | 3.7.6 + SGSR 2, release, revisão anterior (`.1`, menu só em inglês) | `8f68d03d22c9285c552e3f83f83f8c34fae2f48fabaa30437e6e8a0f6d5a4751` | 3 035 512 | COMPROVADO_BUILD; substituído pelo `.2` |
 | `game_profile.h` (pristino e SGSR 2) | `44f87aee257569aabde9cb40d35024b083148b8e7ae7619cfc73af5682089bf1`, igual ao `profile_h` do template oficial | COMPROVADO_BUILD |
 | Linha de perfil embutida | `DM_ANDROID_SGSR2 "fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61"` | COMPROVADO_BUILD |
 | Motor oficial `8f0edb7e…` | Não reproduzível: foi compilado de fontes "new-native" ausentes do ZIP (clang 19.0.1 +pgo/+bolt/+lto do NDK r28c). O mesmo vale para o `classes.dex` oficial, que traz `PackImportActivity`, uma classe ausente das fontes Java publicadas. | BLOQUEADO |
 
 Patches:
-- `patches/nplus-3.7.6-sgsr2.patch`: `59141c35cb14da3273d16c459d5bcb5902dfcf5897426ac0ec06c42a0e12e6ee`;
+- `patches/nplus-3.7.6-sgsr2.patch` (rev `.3`, 21 arquivos, +2785/−30): `d639cc16dc6d2adea39a959bf561f9fc0126656664ba5f6012150ab008a4b078`
+  (o rev `.2` era `59141c35…`);
 - `patches/nplus-3.7.0-sgsr2.patch`: `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`.
 
 ## 3. Testes
@@ -43,6 +46,11 @@ Patches:
 | `tests/test_menu_lang.py`: a regra de idioma do menu (`sg_lang_pt`), compilada a partir do próprio patch | 19 casos iguais à regra de `GameMenuTheme.portuguese()` do N+ 3.7.6 (escolha do menu primeiro, depois idioma `pt` ou país `BR`) | COMPROVADO_BUILD |
 | `javac` + `d8` do menu Java 3.7.6 com a seção SGSR 2 | Compila (min-api 29, android-36); `classes.dex` `eb6c452f…` (não instalado) | COMPROVADO_BUILD |
 | Script Termux contra um `adb` simulado | `estado`, `diag-ligar`/`diag-desligar` (idempotente), `restaurar-env` (volta ao original com hash conferido), `log`, `copiar-apk` | COMPROVADO_BUILD (simulado) |
+| `tests/test_ue_budget.py`: a lógica dos orçamentos (bloco `UEB_BEGIN`…`UEB_END` de `hle_fpslock.c`), compilada a partir do próprio patch com uma memória falsa do jogo | 10 cenários OK: espera, pronto, "Ajustada" a 60 FPS (16,5/15/17,5/14), −15% e −30%, valor inválido ignorado, jogo reescrevendo o valor, restauração, nada escrito a 30 FPS, recusa por vtable diferente, escolha via `env.txt`, varredura com o texto de ajuda | COMPROVADO_BUILD |
+| `tests/test_bench_parse.py`: o leitor de log da medição contra linhas no formato exato do motor (`[pace]`, `[nvn] timing`, `frame interval`, `replay per frame`, `scene:`, orçamentos, `SGSR2 GPU time`) | 3 testes OK | COMPROVADO_BUILD |
+| `tests/test_termux_kit.py`: o script Termux de ponta a ponta com `adb`, `pidof`, `dumpsys` e `sleep` simulados | 4 testes OK: rodada `bench` completa (recorte do log, amostras, matriz), rótulo inválido, chaves `varredura-*`/`relogio-*` com volta e recusa com o jogo aberto, ajuda | COMPROVADO_BUILD (simulado) |
+| Suíte inteira (`python3 -B -I -m unittest discover -s sgsr2/tests`) | 17 testes OK | COMPROVADO_BUILD |
+| Harness Vulkan contra o rev `.3` | não rodado de novo: o rev `.3` não muda os passes do SGSR 2 (só o monitor de cena e o relógio da GPU) | PENDENTE (opcional) |
 
 ## 4. O que o patch faz (COMPROVADO_CODIGO)
 
@@ -89,3 +97,34 @@ Patches:
 - **REPORTADO** (relatórios anteriores, não revalidados aqui):
   - captura V4.1 com a cena em 1600×900;
   - instalação de 06/12 com versionName 1.0.4 / versionCode 262145.
+
+## 6. Rev `.3`: 60 FPS e resolução (09/12/2026)
+
+| Item | Situação | Classe |
+| --- | --- | --- |
+| 60 FPS do próprio jogo | Já existia no N+: `hle_fpslock.c` escreve `t.MaxFPS` (objeto em main+0x8501c38, valor em +0x10, duas cópias) e `nvn.SyncInterval` (main+0x85270b8) conforme `DM_FPS_TARGET`. O menu "60 FPS" do N+ e o **Modo 60 FPS** do rev `.3` usam a mesma chave `fps_limit` (vale ao reiniciar). O Android usa 30 por padrão (`android.tsv`). | COMPROVADO_CODIGO |
+| Velocidade do jogo a 60 FPS | O UE avança pelo tempo real decorrido, então a velocidade não muda | REPORTADO (Peanuts e comentário do N+); PENDENTE no aparelho |
+| Relógio da GPU | O perfil do DQXI declara `gpu_tick_rate 614.4` (vira `DM_GAME_GPU_TICK_NUM 384`), mas o código publicado do 3.7.6 nunca usa esse valor: os timestamps NVN saem sempre a 19,2 MHz. O rev `.3` aplica o valor do perfil em `gfx_vk_core.c`, `gfx_null.c` e `nvnDeviceGetTimestampInNanoseconds` (`hle_nvn.c`), com `DM_GPU_TICK_RATE=19.2` para o teste A/B. | COMPROVADO_CODIGO |
+| Efeito do relógio na resolução dinâmica do jogo | Com 19,2 MHz o jogo leria o tempo de GPU 32× menor do que é, e a resolução dinâmica nunca teria motivo para baixar | INFERIDO; PENDENTE (teste `relogio-antigo` × `relogio-perfil` em `TESTE-60FPS.md`) |
+| Orçamentos da resolução dinâmica do UE | Quatro objetos de console em main+0x84ecdc8, +0x18 cada (valor em +0x10). Antes de ler ou escrever, o motor exige: build id `1719aabfa5eae42b132b65770b871288` do executável; vtable de cada objeto igual à do `t.MaxFPS` (mesma classe de variável float); as duas cópias do valor entre 8 e 100 ms. Senão recusa e não escreve nada. | COMPROVADO_CODIGO, COMPROVADO_BUILD (`test_ue_budget.py`); PENDENTE no aparelho |
+| Endereços dos orçamentos | Os mesmos que o perfil FPSLocker do Peanuts documenta para essa versão (valores 33/30/35/28 ms) | REPORTADO; o portão por vtable e faixa transforma em COMPROVADO_RUNTIME na primeira execução |
+| Cálculo | `orçamento = valor do jogo × 30 / meta × escolha`, com escolha 100% ("Ajustada ao FPS"), 85% ou 70% ("Mais leve"), limitado a 4–100 ms. A 60 FPS dá 16,5/15/17,5/14 ms. Mantém a proporção do próprio jogo; o Peanuts usa 0,99/0,9/1,05/0,9 × 1000/FPS (a diferença está só no quarto valor: 14 contra 15 ms). "Original do jogo" devolve os valores lidos. | COMPROVADO_CODIGO |
+| `r.VSync` | Não mexido. O N+ já controla a apresentação pelo `nvn.SyncInterval` e pelo próprio swapchain. | decisão |
+| Piso da resolução dinâmica (`MinScreenPercentage`) | Não localizado. A varredura só leitura (`DM_UE_CVAR_SCAN=1`) lista os objetos float/int vizinhos com o texto de ajuda de cada um. | PENDENTE |
+| Monitor de cena | Linha `scene: render WxH..WxH of WxH, mean P% …` a cada 600 apresentações, com o SGSR 2 ligado ou desligado (`DM_VK_SCENE_MON=0` desliga). A página do menu mostra a última. | COMPROVADO_CODIGO; PENDENTE no aparelho |
+| Menu | Página "60 FPS e resolução": Modo 60 FPS (reinicia), Resolução dinâmica do jogo (ao vivo), orçamento atual × do jogo, resolução da cena, restaurar padrões. Salva `ue_budget=` em `graphics.settings`. | COMPROVADO_CODIGO, COMPROVADO_BUILD |
+| Medição | `dqxi_sgsr2.sh bench`: recorte do log da rodada, frequência da GPU e do núcleo grande, ocupação da GPU, temperatura, estado térmico e memória; `dqxi_bench_parse.py` gera `resultado.txt` e a linha da matriz | COMPROVADO_BUILD (simulado); PENDENTE no aparelho |
+
+## 7. Motor oficial × código publicado
+
+| Achado | Classe |
+| --- | --- |
+| O motor oficial do DQXI 3.7.6 (`8f0edb7e…`, 3 075 392 B) tem 228 textos que o build do código publicado (`e82d1dfd…`, 2 955 672 B) não tem. | COMPROVADO_BUILD (comparação de `strings`) |
+| Entre eles: escalonamento real da cena no replay (`scene resolution: requested %d%%`, `resolution scale: raster target %ux%u -> %ux%u`, `scaled draw`, `Scene resolution applies on the next launch.`, `scene_scale_percent=`), e a resolução dinâmica do UE guiada pelo motor (`engine dynamic resolution steering … GPU clock factor up to %.2f, budget %.0f%% of the frame time`). | COMPROVADO_BUILD |
+| Consequência: no build do código publicado (e no rev `.3`) as linhas "Resolução 3D" e "Resolução dinâmica" do menu do N+ não reduzem a cena do DQXI. Elas atuam por stubs de escala que só existem nos perfis de outros jogos. | COMPROVADO_CODIGO |
+| O "GPU clock factor" do oficial confirma a alavanca: a resolução dinâmica do UE reage ao tempo de GPU que o NVN informa. O rev `.3` usa a mesma alavanca de forma fixa (relógio do perfil) e soma os orçamentos. | INFERIDO |
+| Juntar o escalonamento oficial com o SGSR 2 exige as fontes "new-native", que não foram publicadas | BLOQUEADO |
+
+## 8. Perguntas quantitativas da missão
+
+Todas PENDENTE: dependem da matriz de `TESTE-60FPS.md` no S24 Ultra. Nenhum número desta pasta é medição de jogo real.

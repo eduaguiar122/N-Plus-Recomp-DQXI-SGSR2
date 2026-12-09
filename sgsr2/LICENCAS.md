@@ -14,13 +14,14 @@ a conclusão sobre a obra combinada é INFERIDO a partir do aviso do próprio N+
 | Shaders SGSR 2 da Qualcomm | `SnapdragonGameStudios/adreno-gpu-vulkan-code-sample-framework`, commit `60a13ff4bfa2eb4e5b293babbeccb9be9e4bfc4f`, `samples/sgsr2/shaders/` (contrato de variantes em `snapdragon-gsr/sgsr/v2/README.md`) | BSD-3-Clause, "Copyright (c) 2024, Qualcomm Innovation Center, Inc." | Modificados e embutidos como SPIR-V no host. Texto da licença em `nxnative/dm/LICENSE.sgsr2.txt` (criado pelo patch; aviso de 2023 do SDK). |
 | RCAS (nitidez) | `FsrRcasF` de AMD FidelityFX FSR 1.0 (`ffx_fsr1.h`) | MIT, "Copyright (c) 2021 Advanced Micro Devices, Inc." | Reescrito em GLSL em `sgsr2_rcas.comp`, com o aviso MIT completo no cabeçalho. |
 | Ferramentas de APK do N+ | `nxnative/dm/android/apk/` do ZIP 3.7.6 | MIT (seedds) | Vendorizadas **sem alteração** em `device/nplus_apk/` com `LICENSE.nxnative`. |
-| Peanuts Native | — | componentes GPL-3.0-or-later (`android/NOTICE.md` dele) | **Só consulta.** Nenhuma linha copiada; nada dele está nesta pasta nem no patch. |
+| Peanuts Native | — | componentes GPL-3.0-or-later (`android/NOTICE.md` dele) | **Só consulta.** Nenhuma linha copiada; nada dele está nesta pasta nem no patch. No rev `.3`, o perfil FPSLocker publicado dele serviu só como referência cruzada (REPORTADO) dos endereços dos orçamentos e dos valores do jogo; endereços e números não são obra protegida, e o motor confere a estrutura por conta própria antes de usar. |
 | Unreal Engine 4.18 | — | EULA da Epic | **Não usado.** Relatórios citam só caminhos e símbolos; nenhum código. |
 | `porter/` do N+ (catálogo, apkupdate de alto nível) | ZIP 3.7.6 | MIT | Não vendorizado; só lido para entender a atualização (`porter/apkupdate.py`, `porter/menu_update.py`). |
 
 ## 2. Arquivos do patch `patches/nplus-3.7.6-sgsr2.patch`
 
-sha256 `59141c35cb14da3273d16c459d5bcb5902dfcf5897426ac0ec06c42a0e12e6ee`, 17 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
+sha256 `d639cc16dc6d2adea39a959bf561f9fc0126656664ba5f6012150ab008a4b078` (rev `.3`), 21 arquivos, aplica limpo sobre o `nxnative/` do ZIP 3.7.6.
+O rev `.3` não importa código de terceiros: as quatro linhas novas da tabela são mudanças escritas neste projeto sobre arquivos MIT do N+.
 
 | Arquivo (`nxnative/dm/…`) | Tipo | Origem | Licença resultante | Mudança |
 |---|---|---|---|---|
@@ -36,6 +37,10 @@ sha256 `59141c35cb14da3273d16c459d5bcb5902dfcf5897426ac0ec06c42a0e12e6ee`, 17 ar
 | `android/graphics_android.c` | alterado | N+ 3.7.6 | MIT | Seção "SGSR 2 (temporal upscaler)" no menu nativo, textos PT-BR conforme o idioma do menu, e as chaves em `graphics.settings`. |
 | `android/java/org/nx2a/MenuSections.java`, `GameMenu.java` | alterados | N+ 3.7.6 | MIT | Seção no painel Java e textos PT-BR. **Opcional**: a entrega padrão não troca o `classes.dex` (seção 5). |
 | `android/tools/android_profile.py` | alterado | N+ 3.7.6 | MIT | Lê a coluna `sgsr2` do perfil do jogo. |
+| `android/gfx_vk_core.c`, `android/gfx_null.c` | alterados (rev `.3`) | N+ 3.7.6 | MIT | `dm_gpu_tick_num()`: timestamps da GPU no relógio do perfil do jogo (`DM_GAME_GPU_TICK_NUM`), com `DM_GPU_TICK_RATE` para teste. |
+| `gfx/nvn/hle_nvn.c` | alterado (rev `.3`) | N+ 3.7.6 | MIT | `nvnDeviceGetTimestampInNanoseconds` usa o mesmo relógio. |
+| `host/hle_fpslock.c` | alterado (rev `.3`) | N+ 3.7.6 | MIT | Bloco `UEB_BEGIN`…`UEB_END`: orçamentos da resolução dinâmica do UE com portão por build id, vtable e faixa; varredura só leitura. |
+| `android/gfx_vk_exec_sgsr2.inc`, `android/graphics_android.c` (rev `.3`) | alterados | este projeto / N+ 3.7.6 | MIT | Monitor da resolução da cena; página "60 FPS e resolução" e chave `ue_budget=`. |
 | `games/01006C300E9F0000/android.tsv` | alterado | N+ 3.7.6 | MIT | Linha `sgsr2 fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61` (vira `DM_ANDROID_SGSR2`). Só chaves de shader e offsets medidos, nenhum dado do jogo. |
 
 O patch legado `patches/nplus-3.7.0-sgsr2.patch` (sha256 `b925da9b18c233d01fdf2643228701beddfab30b4d6d410371c0076a869b438b`) tem a mesma
@@ -50,6 +55,9 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
 | `build/build_host.sh`, `build/safe_extract.py` | escritos neste projeto | MIT | Montagem reprodutível. |
 | `tests/test_apk_tool.py` | escrito neste projeto | MIT | APKs sintéticos feitos por `mkapk.py`; nenhum APK real. |
 | `tests/test_menu_lang.py` | escrito neste projeto | MIT | Compila `sg_lang_pt` tirada do patch. |
+| `tests/test_ue_budget.py` | escrito neste projeto | MIT | Compila o bloco dos orçamentos tirado do patch, com memória falsa. |
+| `device/dqxi_bench_parse.py`, `tests/test_bench_parse.py`, `tests/test_termux_kit.py` | escritos neste projeto | MIT | Leitor de log da medição e testes; só biblioteca padrão do Python. |
+| `TESTE-60FPS.md` | escrito neste projeto | MIT | Procedimento de medição. |
 | `device/nplus_apk/apksign.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `9623e827c35cd1a6e2da3ffbc3f8018fd4f187df2aed716933d9b505d837584d` |
 | `device/nplus_apk/apkupdate.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `b08f8a9f0c7dfa613e7a58b71adf925c7a1bd3df81a126d59038320b419c7cd6` |
 | `device/nplus_apk/mkapk.py` | N+ 3.7.6 sem mudança | MIT (seedds) | sha256 `7ecd4572236d3b821d9aab19b194eea1bb53f1fdc685955df3411ef7341d3675` |
@@ -61,8 +69,8 @@ matriz sobre o ZIP 3.7.0, sem as mudanças em Java.
   `libdmhost.so` com SGSR 2 é, como o oficial, **obra combinada sob GPL-3.0-or-later** (`lsfg/LICENSE.md` do N+). MIT e BSD-3-Clause são
   compatíveis com a GPL-3.0; nada aqui muda essa situação.
 - Quem distribuir o binário tem de oferecer o código correspondente: o ZIP público do N+ 3.7.6 mais o patch desta pasta, com
-  `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `fc9eb1a15e40374cc870bdaa8b9a4ac4c96832df7aca0bdd7114b343ada790a1` na
-  montagem release testada).
+  `build/build_host.sh`, reproduzem o mesmo arquivo (sha256 `3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb` na
+  montagem release testada do rev `.3`).
 - Este repositório **não distribui** o binário: nenhum `.so`, APK, ZIP de release, `Lossless.dll`, chave, `prod.keys`, firmware, jogo ou save
   entra no Git. O `.so` fica só no aparelho e na pasta privada do Drive do dono.
 - Os shaders do LSFG nunca estão em lugar nenhum daqui: o N+ os lê em tempo de execução do `Lossless.dll` do próprio usuário.

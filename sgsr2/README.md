@@ -2,14 +2,15 @@
 
 Este diretório contém o upscaler temporal **Qualcomm Snapdragon Game Super Resolution 2 (SGSR 2)**, integrado ao motor do N+ Recomp para o DQXI S no Android. O alvo é o Galaxy S24 Ultra (SM-S928B, Adreno 750).
 
-O N+ continua igual: interface, aba de mods, tradução PT-BR por mod, Lossless Scaling/LSFG e o "Atualizar". A única peça trocada no port é o motor nativo (`libdmhost.so`). Fica nele o SGSR 2 e uma nova página no menu de gráficos.
+O N+ continua igual: interface, aba de mods, tradução PT-BR por mod, Lossless Scaling/LSFG e o "Atualizar". A única peça trocada no port é o motor nativo (`libdmhost.so`). Ficam nele o SGSR 2 e, desde o rev `.3`, o modo 60 FPS com a resolução dinâmica do próprio jogo ajustada à meta, cada um com sua página no menu de gráficos.
 
 | O que é | Onde |
 | --- | --- |
 | Patch do motor (fonte) | `patches/nplus-3.7.6-sgsr2.patch` (versão atual); `patches/nplus-3.7.0-sgsr2.patch` (histórica) |
 | Build reprodutível | `build/build_host.sh` |
 | Instalação no port, com volta | `device/dqxi_sgsr2_apk.py` e `device/dqxi_sgsr2.sh` (Termux) |
-| Testes | `tests/test_apk_tool.py`; o harness Vulkan fica em DQXI-Android-Lab `tests/vk_harness` |
+| Testes | `tests/` (17 testes: APK, idioma do menu, orçamentos, leitor de log, script Termux); o harness Vulkan fica em DQXI-Android-Lab `tests/vk_harness` |
+| Teste de 60 FPS e resolução no celular | `TESTE-60FPS.md` (matriz A–F, comando `bench`) |
 | Estado e provas | `EVIDENCIAS.md` |
 | Licenças e procedência | `LICENCAS.md` |
 | Como funciona | `ARQUITETURA.md` |
@@ -75,7 +76,7 @@ O script:
 - compila com o NDK r27c, a revisão fixada pelo N+;
 - recusa o resultado se o `game_profile.h` não for idêntico ao do motor oficial do DQXI (`44f87aee…`).
 
-O mesmo código, compilado em duas pastas diferentes, gerou `fc9eb1a1…` nas duas vezes.
+O mesmo código, compilado em pastas diferentes, gerou `3e7eeec9…` (rev `.3`) todas as vezes.
 
 ## Estado atual (níveis 1–9 do handoff)
 
@@ -92,5 +93,6 @@ Os detalhes e as provas de cada item estão em `EVIDENCIAS.md`.
 | 7 Aparelho | Não executado nesta sessão: nenhum aparelho conectado | PENDENTE |
 | 8 Desempenho | Tempo de GPU por passe já instrumentado (`DM_VK_SGSR2_TIMING`). Memória estimada em cerca de 113 MiB para 1600×900 → 1920×1080 (INFERIDO). | PENDENTE (medição) |
 | 9 Preservação do N+ | Troca só o `libdmhost.so`, com mesma assinatura, `classes.dex` original, assets, mods, RomFS e saves intactos (testado em APK sintético e no `apksigner`). LSFG fica no caminho de apresentação, independente. | COMPROVADO_CODIGO / COMPROVADO_BUILD; PENDENTE (jogo real com tradução e LSFG) |
+| 10 60 FPS e resolução (rev `.3`) | Modo 60 FPS (já existia no N+), relógio da GPU do perfil aplicado aos timestamps NVN, orçamentos da resolução dinâmica do jogo ajustados ao FPS com portão por vtable e volta ao original, monitor da resolução da cena, página no menu, medição `bench`. O rev `.3` **não** tem a "Resolução 3D" do motor oficial (fontes não publicadas). | COMPROVADO_CODIGO / COMPROVADO_BUILD; PENDENTE no aparelho; BLOQUEADO (escala oficial + SGSR 2) |
 
-O SGSR 2 **não** está declarado como funcionando no jogo. Isso só será afirmado depois do log do aparelho e da comparação de imagens.
+O SGSR 2 e o modo 60 FPS com resolução reduzida **não** estão declarados como funcionando no jogo. Isso só será afirmado depois da matriz de `TESTE-60FPS.md` no aparelho e da comparação de imagens.

@@ -190,8 +190,60 @@ A meta do handoff (custo menor que o ganho de renderizar a 1600×900 em vez da s
 - **Motor diferente do oficial.** O `libdmhost.so` oficial `8f0edb7e…` foi compilado de fontes que não estão no ZIP (clang 19 do NDK
   r28c com PGO/BOLT/LTO). O nosso sai do código publicado com o NDK r27c.
   - O `profile_h` é idêntico (COMPROVADO_BUILD).
-  - Diferenças de desempenho ou de correções que só existam nas fontes não publicadas: PENDENTE no aparelho.
+  - Diferenças que só existem nas fontes não publicadas: a escala da cena ("Resolução 3D") e a resolução dinâmica guiada pelo motor
+    (COMPROVADO_BUILD pelos textos do binário, `EVIDENCIAS.md` §7). Outras diferenças de desempenho: PENDENTE no aparelho.
   - O APK de restauração volta ao motor oficial.
 - **Ordem do jogo.** Se uma atualização do DQXI mudar o shader de upscale ou a View, os portões recusam e o jogo desenha como antes;
   nada quebra, só não liga.
 - **DQXI 1.0.3 com o perfil antigo** (motor `cd1217d6…`): a ferramenta recusa, porque o N+ mantém esse motor de propósito.
+- **Escala da cena só no oficial.** O motor oficial escala os alvos de renderização no replay ("Resolução 3D") e guia a resolução
+  dinâmica do UE ("GPU clock factor"). Nada disso está no código publicado (`EVIDENCIAS.md` §7). No rev `.3` a cena só fica menor pela
+  resolução dinâmica do próprio jogo, entre o piso dele e 100%.
+- **Memória do jogo.** Os orçamentos são escritos na memória do executável do DQXI. Uma atualização do jogo muda o build id e o motor para de
+  escrever; uma estrutura diferente no mesmo build falha no portão por vtable e também não escreve.
+
+## 12. 60 FPS e resolução (rev `.3`)
+
+### 12.1 Como as peças se encaixam
+
+```
+menu "60 FPS e resolução" ──► graphics.settings (fps_limit, ue_budget)
+        │                               │
+        │ reinício                      │ ao vivo (dm_ue_budget_set)
+        ▼                               ▼
+DM_FPS_TARGET=60 ──► hle_fpslock.c: t.MaxFPS = 60, nvn.SyncInterval = 1
+                                 └─► ueb_tick(): 4 orçamentos da resolução dinâmica do UE = jogo × 30/meta × escolha
+                                                  │
+GPU (Vulkan) ──► timestamps ──► dm_gpu_tick_num() (614,4 MHz do perfil) ──► NVN ──► UE mede o tempo de GPU
+                                                  │
+                    UE compara tempo de GPU × orçamento e escolhe a resolução da cena (até o piso dele)
+                                                  │
+replay ──► cena WxH ──► [SGSR 2 ligado] convert → activate → upscale → RCAS ──► alvo do jogo ──► HUD ──► tela
+                    └─► [SGSR 2 desligado] upscale do próprio jogo (fs bf89a9ea…)
+                    └─► monitor de cena (linha "scene:" e a nota do menu)
+```
+
+### 12.2 Decisões
+
+- **Não reinventar o 60 FPS.** O N+ já sabe pedir 60 ao jogo (`t.MaxFPS`, `nvn.SyncInterval`). O rev `.3` só expõe a mesma chave
+  `fps_limit` na página nova, com o aviso de reinício. Assim o menu oficial e a página nova nunca discordam.
+- **Escala pelo próprio jogo, não por cima dele.** Sem as fontes do escalonamento oficial, a única forma de reduzir o trabalho da GPU sem
+  quebrar efeitos é deixar o UE baixar a resolução da cena. Ele faz isso quando o tempo de GPU passa do orçamento. Por isso entram duas
+  correções: o relógio certo (para o UE ver o tempo real) e os orçamentos na escala da meta (33 ms a 30 FPS viram 16,5 ms a 60 FPS).
+- **Escrever na memória só com prova de estrutura.** O endereço vem do perfil FPSLocker publicado para essa versão (REPORTADO). O motor só
+  confia depois de: build id do executável igual; vtable de cada objeto igual à do `t.MaxFPS`, que o N+ já usa (mesma classe
+  `TAutoConsoleVariable<float>`); e as duas cópias do valor numa faixa plausível. Se o jogo reescrever o valor (por exemplo, ao trocar de
+  modo), o motor adota o novo como base em vez de brigar com ele.
+- **Volta garantida.** "Original do jogo" devolve os valores lidos na primeira vez. Restaurar padrões volta para 30 FPS e original.
+- **`r.VSync` fica como está.** O ritmo de apresentação já é do N+ (swapchain e `nvn.SyncInterval`); mexer nos dois seria brigar com ele.
+- **Opções de escala fixas (100/85/75/67%) não foram expostas.** Não há implementação real por trás delas no rev `.3`, e a missão pede não
+  mostrar opção sem efeito. As escolhas "Mais leve (−15%/−30%)" baixam os orçamentos, o que faz o UE reduzir a cena mais cedo.
+- **Qualidade de reconstrução.** Só a variante de 3 passes (compute) com reprojeção por profundidade está implementada e testada no
+  lavapipe. As variantes 2 passes FS/CS não foram portadas, então não aparecem no menu.
+
+### 12.3 Limites conhecidos
+
+- O piso da resolução dinâmica do jogo (visto 1280×720 de 1600×900, 80% por eixo, em capturas anteriores: REPORTADO) limita o quanto a
+  cena pode encolher. A varredura `DM_UE_CVAR_SCAN=1` serve para achar o `MinScreenPercentage` com o mesmo tipo de portão.
+- Se o jogo estiver limitado por CPU ou replay, baixar a resolução não sobe o FPS. A matriz separa isso (`work_p95`, `replay_ms`).
+- O Peanuts relata 48–49 FPS no Snapdragon 8 Gen 2 com 60 FPS e resolução dinâmica: o ajuste dos orçamentos sozinho não garante 60.
