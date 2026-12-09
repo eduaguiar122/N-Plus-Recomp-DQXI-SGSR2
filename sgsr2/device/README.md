@@ -90,9 +90,11 @@ bash dqxi_sgsr2.sh preparar-diag
 bash dqxi_sgsr2.sh instalar
 ```
 
-**A chave do port** é a do criador do N+ que gerou o port. Se ele foi criado no próprio celular, abra o app criador do N+, vá à área
-**Assinaturas**, exporte a assinatura do Dragon Quest XI S (ou todas) e salve o `.json` em Downloads. No computador, use "Assinaturas dos
-seus jogos" > "Exportar a selecionada…". O `N-Plus-Recomp-completo.json` da pasta de saída do port **não** é a chave: ele só marca que a
+**A chave do port** é a do criador do N+ que gerou o port. O criador no celular (`org.nx2a.builder.<…>`) guarda as chaves em
+`Android/media/<pacote do criador>/keys/<sha256 do certificado>.json`. O `chave` procura lá e, se o Termux não conseguir ler essa pasta,
+**copia** o arquivo pelo adb para `~/dqxi-sgsr2/chaves` (pasta 700, arquivo 600). O original não é movido nem trocado. Não use gerenciador
+de arquivos para "substituir" nada nessa pasta: se a chave for sobrescrita, o port nunca mais aceita atualização. No computador, use
+"Assinaturas dos seus jogos" > "Exportar a selecionada…". O `N-Plus-Recomp-completo.json` da pasta de saída do port **não** é a chave: ele só marca que a
 preparação terminou. A chave é privada: deixe o arquivo só no celular.
 
 Nos textos de ajuda, `<algo>` é só um exemplo de nome: nunca digite os sinais `<` e `>` (o bash os entende como "ler/gravar arquivo").

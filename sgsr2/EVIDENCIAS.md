@@ -152,11 +152,12 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `copiar-apk` no aparelho com o kit 32fc671 | `base-196609.apk`, sha256 `5f9088d1…`, igual ao hash calculado no aparelho; motor `3227f755…`; debuggable=false | COMPROVADO_DEVICE |
 | `chave` no aparelho | Nenhum `.json` com a chave do certificado `9a2fce8cda3d…` nas pastas comuns. A recusa aparecia como "ERRO inesperado" (`return 1` pego pelo trap ERR); agora é um `ERRO:` normal com o texto de ajuda | COMPROVADO_DEVICE (falta a chave) / COMPROVADO_BUILD (mensagem) |
 | `N-Plus-Recomp-completo.json` na pasta de saída do port (v196608, job `f0d988dd…`) | Só marca o fim da preparação: `version`, `job`, `complete`, `created`, `apk`, `data`. Não tem chave nem certificado | COMPROVADO (conteúdo lido) |
-| Onde está a chave do port | No criador do N+ que gerou o port. Como o dono não usa computador, a pasta de saída está no celular e o pacote termina em `.mobile.test` (sufixo dos ports do criador Android no código do N+), é provável que esteja no app criador do N+ do celular, exportável pela área "Assinaturas" | INFERIDO |
+| Onde está a chave do port | No criador do N+ do celular, `org.nx2a.builder.mods`: o dono achou `Android/media/org.nx2a.builder.mods/keys/9a2fce8cda3dbeba41fda….json` (2,65 kB, 28/11), nome igual ao certificado do port (o anel de chaves do N+ nomeia cada arquivo pelo sha256 do certificado: `_store_key`). A prova RSA do kit ainda não rodou nele | COMPROVADO_DEVICE (arquivo existe) / PENDENTE (prova RSA) |
 | `nx2a-data.json` da pasta `-data` do port | Manifesto do pacote de dados (`porter/datapack.py`), não é a chave | COMPROVADO_CODIGO |
 | Área "Assinaturas" no app criador do N+ do dono | O dono não a encontrou | REPORTADO |
 | Trocar o motor sem reassinar | Impossível: o jogo só carrega `libdmhost.so` de dentro do APK (`System.loadLibrary`), e o `DriverStore` reserva esse nome | COMPROVADO_CODIGO |
-| Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | BLOQUEADO até a chave ser exportada |
+| `chave` copia a chave do criador | Procura `Android/media/org.nx2a.*/keys` e, se o Termux não lê, copia pelo adb para `~/dqxi-sgsr2/chaves` (700/600), só o arquivo com o nome do certificado; o original fica igual (hash conferido no teste) | COMPROVADO_BUILD (simulado); PENDENTE no aparelho |
+| Instalação do APK de diagnóstico | Sem a chave original o Android recusa a atualização; outra assinatura exigiria desinstalar (apaga os dados do app) | PENDENTE (a chave foi achada) |
 | `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
 | GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |

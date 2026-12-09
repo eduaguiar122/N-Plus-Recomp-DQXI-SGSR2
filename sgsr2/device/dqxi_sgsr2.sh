@@ -3,6 +3,7 @@
 #
 # Nunca mexe em saves, RomFS, mods, tradução, driver, chaves ou caches; nunca desinstala; nunca usa root. Só:
 #   - copia o APK instalado para ~/dqxi-sgsr2/apk (para gerar a versão com SGSR 2 e a de volta), conferindo o hash no aparelho;
+#   - lê a chave do port; se ela só estiver no criador do N+ (Android/media/org.nx2a.*/keys), copia-a para ~/dqxi-sgsr2/chaves (o original fica);
 #   - instala um APK gerado por dqxi_sgsr2_apk.py (mesma assinatura: o Android preserva os dados), depois de comparar com o instalado;
 #   - liga/desliga variáveis de diagnóstico no env.txt, sempre com backup verificável;
 #   - copia logs (do jogo e logcat) para ~/dqxi-sgsr2 e mede rodadas em ~/dqxi-sgsr2/bench (fica só no aparelho).
@@ -11,7 +12,7 @@
 #   estado                         resumo rápido: versão, motor instalado, env.txt e opções SGSR 2 salvas
 #   copiar-apk                     copia o APK instalado para ~/dqxi-sgsr2/apk/base-<versionCode>.apk (confere o hash no aparelho)
 #   motor <artefato.zip>           importa o motor baixado do GitHub Actions (dqxi-sgsr2-engine-<commit>.zip) e confere os hashes
-#   chave                          procura em Downloads/Documents o arquivo de assinaturas do N+ com a chave do port copiado
+#   chave                          procura a chave do port (Downloads/Documents, ou a do criador do N+ em Android/media, copiada pelo adb)
 #   preparar [chave.json] [libdmhost.so]
 #                                  gera dqxi-sgsr2.apk e dqxi-restore.apk em ~/dqxi-sgsr2/out-<data> (verifica tudo); sem argumentos
 #                                  usa a chave achada pelo 'chave' e o último motor importado
@@ -242,8 +243,11 @@ key_search() {   # key_search <sha256 do certificado>: arquivos .json das pastas
   # do N+ guarda a chave fora do Windows e do Mac (porter/paths.py, settings_root), caso ele tenha rodado no próprio Termux
   local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/nx2android"
   local -a deep=("$HOME/storage/downloads" "$HOME/storage/shared/Download" "$HOME/storage/shared/Documents")
-  local -a flat=("$HOME/storage/shared" "$WORK" "$HOME" "$cfg" "$cfg/signing-keys" "$cfg/signing-key-backups"
-                 "$cfg/developer" "$cfg/developer/signing-keys" "$cfg/developer/signing-key-backups")
+  # o criador do N+ no celular (pacote org.nx2a.builder.*) guarda as chaves em Android/media/<pacote>/keys/<sha256 do certificado>.json;
+  # ~/dqxi-sgsr2/chaves é onde creator_keys_copy deixa a cópia quando o Termux não consegue ler essa pasta
+  local -a flat=("$HOME/storage/shared" "$WORK" "$WORK/chaves" "$HOME" "$cfg" "$cfg/signing-keys" "$cfg/signing-key-backups"
+                 "$cfg/developer" "$cfg/developer/signing-keys" "$cfg/developer/signing-key-backups"
+                 "$HOME"/storage/shared/Android/media/org.nx2a.*/keys)
   local -a files=() d f
   for d in "${deep[@]}"; do
     [[ -d "$d" ]] || continue
@@ -257,11 +261,43 @@ key_search() {   # key_search <sha256 do certificado>: arquivos .json das pastas
   kit find-key --signer "$1" --path "${files[@]}" || true
 }
 
+creator_keys_copy() {   # creator_keys_copy <sha256 do certificado>: COPIA a chave do criador do N+ do celular para ~/dqxi-sgsr2/chaves
+  # pelo adb (que lê Android/media mesmo quando o Termux não lê). Só leitura no celular: o original não é movido, trocado nem apagado.
+  local signer="$1" list f want='' name dst="$WORK/chaves" n=0
+  [[ "$signer" =~ ^[0-9a-f]{64}$ ]] || return 0
+  pick_device
+  # caminhos relativos a Android/media (org.nx2a.<…>/keys/<arquivo>.json), qualquer que seja o caminho real de /sdcard
+  list="$(sh_dev "cd /sdcard/Android/media 2>/dev/null && ls -1 org.nx2a.*/keys/*.json 2>/dev/null" || true)"
+  [[ -n "$list" ]] || return 0
+  while IFS= read -r f; do [[ "$f" == */keys/"$signer".json ]] && want="$f"; done <<< "$list"
+  [[ -n "$want" ]] && list="$want"   # o arquivo com o nome do certificado do port; sem ele, todas (no máximo 32) para conferir
+  ( umask 077; mkdir -p "$dst" ); chmod 700 "$dst"
+  while IFS= read -r f; do
+    [[ "$f" =~ ^(org\.nx2a\.[A-Za-z0-9_.]+)/keys/([A-Za-z0-9_.-]+\.json)$ ]] || continue
+    (( n++ < 32 )) || break
+    name="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
+    [[ -f "$dst/$name" ]] && continue
+    if adb -s "$SERIAL" pull "/sdcard/Android/media/$f" "$dst/$name.partial" >/dev/null 2>&1; then
+      chmod 600 "$dst/$name.partial"; mv "$dst/$name.partial" "$dst/$name"
+      printf 'copiada do criador do N+ (o original fica onde está): Android/media/%s\n' "$f" >&2
+    else
+      rm -f "$dst/$name.partial"
+    fi
+  done <<< "$list"
+}
+
+key_find() {   # key_find <sha256 do certificado>: os caminhos com a chave; procura nas pastas e, se não achar, copia a do criador do N+ do celular
+  local found; found="$(key_search "$1")"
+  if [[ -z "$found" ]]; then creator_keys_copy "$1" || true; found="$(key_search "$1")"; fi
+  printf '%s' "$found"
+}
+
 key_help() {   # key_help <sha256 do certificado>: onde está a chave e como trazê-la (texto para o usuário; não procura nada)
-  echo "nenhum arquivo .json com a chave do certificado ${1:0:12}… em Downloads, Documents (e uma subpasta), ~/dqxi-sgsr2 ou ~."
+  echo "nenhum arquivo .json com a chave do certificado ${1:0:12}… em Downloads, Documents (e uma subpasta), ~/dqxi-sgsr2, ~"
+  echo "nem em Android/media/org.nx2a.*/keys (onde o criador do N+ no celular guarda as chaves)."
   echo "A chave fica dentro do criador do N+ que gerou o port (o app N+ no celular ou o N+ no computador). Ela não sai do APK."
-  echo "  - criador no celular (app N+ Recomp): abra a área 'Assinaturas', exporte a assinatura do Dragon Quest XI S (ou todas)"
-  echo "    e salve o arquivo .json em Downloads."
+  echo "  - criador no celular: o arquivo é Android/media/org.nx2a.builder.<…>/keys/${1:0:12}….json. Deixe o celular conectado"
+  echo "    pelo adb e rode de novo; ou exporte a assinatura pelo app e salve o .json em Downloads."
   echo "  - criador no computador (Windows): 'Assinaturas dos seus jogos' > linha que termina em ${1:0:12} > 'Exportar a selecionada…'"
   echo "    (ou copie %APPDATA%\\nx2android\\signing-key.json) e leve o arquivo para Downloads no celular."
   echo "Esse arquivo é a sua chave privada: guarde só no celular e não mande para ninguém. Depois rode de novo: bash dqxi_sgsr2.sh chave"
@@ -270,7 +306,7 @@ key_help() {   # key_help <sha256 do certificado>: onde está a chave e como tra
 cmd_chave() {   # acha o arquivo de assinaturas do N+ que tem a chave do port copiado (o arquivo nunca sai do celular)
   local apk; apk="$(latest_apk_copy)"; [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
   local signer; signer="$(jget "$apk.inspect.json" signer_sha256)"
-  local found; found="$(key_search "$signer")"
+  local found; found="$(key_find "$signer")"
   # sem a chave: uma recusa explicada (fail), não um "return 1", que o trap ERR mostraria como erro inesperado do kit
   [[ -n "$found" ]] || { key_help "$signer"; fail "a chave do port ainda não está no celular (nada foi alterado)"; }
   echo "chave do port encontrada (certificado ${signer:0:12}…):"
@@ -282,7 +318,7 @@ cmd_preparar() {
   local apk; apk="$(latest_apk_copy)"
   [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
   if [[ -z "$key" || "$key" == auto ]]; then
-    local signer found; signer="$(jget "$apk.inspect.json" signer_sha256)"; found="$(key_search "$signer")"; key="${found%%$'\n'*}"
+    local signer found; signer="$(jget "$apk.inspect.json" signer_sha256)"; found="$(key_find "$signer")"; key="${found%%$'\n'*}"
     [[ -n "$key" ]] || { key_help "$signer"; fail "sem a chave do port não dá para gerar o APK (o Android recusaria outra assinatura)"; }
     echo "chave: $key"
   fi

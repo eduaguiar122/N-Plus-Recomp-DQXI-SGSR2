@@ -394,12 +394,12 @@ class InstallFlow(unittest.TestCase):
         r = self.kit('chave', ok=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('Assinaturas dos seus jogos', r.stdout)
-        self.assertIn("área 'Assinaturas'", r.stdout)
+        self.assertIn('Android/media/org.nx2a.builder.', r.stdout)
         self.assertIn('ERRO: a chave do port ainda não está no celular', r.stderr)
         self.assertNotIn('ERRO inesperado', r.stderr)   # the phone showed one here: the refusal is expected, not a kit failure
         r = self.kit('preparar-diag', ok=False)
         self.assertIn('sem a chave do port', r.stderr)
-        self.assertIn("área 'Assinaturas'", r.stdout)
+        self.assertIn('Android/media/org.nx2a.builder.', r.stdout)
         self.assertNotIn('ERRO inesperado', r.stderr)
         # the creator's own folder (porter/paths.py settings_root outside Windows and macOS) and a subfolder of Download are searched
         ring = os.path.join(self.home, '.config', 'nx2android', 'signing-key-backups')
@@ -435,6 +435,33 @@ class InstallFlow(unittest.TestCase):
         r = self.kit('instalar')
         self.assertIn('dqxi-sgsr2-debuggable.apk', r.stdout)
         self.assertIn('RESULTADO: run-as funciona.', r.stdout)
+
+    def test_key_copied_from_the_creator_on_the_phone(self):
+        # what the phone showed: the N+ creator (org.nx2a.builder.mods) keeps the key as Android/media/<package>/keys/<certificate>.json,
+        # where Termux may not read; the kit copies it through adb into ~/dqxi-sgsr2/chaves and leaves the original untouched
+        signer = hashlib.sha256(bytes.fromhex(self.key['cert'])).hexdigest()
+        keys = os.path.join(self.root, 'sdcard', 'Android', 'media', 'org.nx2a.builder.mods', 'keys')
+        os.makedirs(keys)
+        original = os.path.join(keys, signer + '.json')
+        with open(original, 'w') as f:
+            json.dump(self.key, f)
+        with open(os.path.join(keys, 'f' * 64 + '.json'), 'w') as f:
+            json.dump(self.other, f)
+        before = sha(original)
+        self.kit('copiar-apk')
+        r = self.kit('chave')
+        copy = os.path.join(self.work, 'chaves', 'org.nx2a.builder.mods-' + signer + '.json')
+        self.assertIn('  ' + copy, r.stdout)
+        self.assertIn('copiada do criador do N+', r.stderr)
+        self.assertEqual(sha(copy), before)
+        self.assertEqual(sha(original), before)
+        self.assertEqual(stat.S_IMODE(os.stat(copy).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(copy)).st_mode), 0o700)
+        self.assertFalse(os.path.exists(os.path.join(self.work, 'chaves', 'org.nx2a.builder.mods-' + 'f' * 64 + '.json')))
+        self.assertNotIn(str(self.key['d']), r.stdout + r.stderr)
+        r = self.kit('preparar-diag', 'auto', self.host)
+        self.assertIn('chave: ' + copy, r.stdout)
+        self.assertEqual(sha(original), before)
 
     def test_failures_are_never_silent(self):
         # dumpsys failing on the phone: a clear message

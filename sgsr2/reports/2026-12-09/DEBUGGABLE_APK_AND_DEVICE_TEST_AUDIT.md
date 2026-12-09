@@ -455,7 +455,18 @@ O dono diz que o app criador do N+ que ele tem **não mostra a área "Assinatura
 `ModsActivity.java` e `ExternalActivity.java`; `nativeLibraryDir` em `GameVersions.java`), e o `DriverStore.java` reserva o nome `libdmhost.so`,
 então nem a pasta de drivers serve de atalho.
 
-**Sem a chave original não há instalação por cima** (BLOQUEADO até o dono exportar). A chave privada não sai do APK
+**A chave foi achada (09/12, print do dono):** `Android/media/org.nx2a.builder.mods/keys/9a2fce8cda3dbeba41fda….json`, 2,65 kB, de 28/11.
+O criador no celular é o pacote `org.nx2a.builder.mods` e guarda o anel de chaves em `Android/media`, que o adb lê. O nome do arquivo é o
+sha256 do certificado, como o `_store_key` do N+ faz (`ring / (digest + '.json')`), e começa como o certificado do port instalado
+(`9a2fce8cda3d…`). O tamanho cabe numa chave RSA 2048 no formato `{n, e, d, cert}`. A prova RSA do kit (`select_key`) roda no próximo `chave`.
+- O dono achou um gerenciador de arquivos que lê a pasta mas só oferece "substituir". Ele não é necessário e não deve ser usado nessa
+  pasta: sobrescrever o arquivo destruiria a única cópia da chave.
+- O `chave` passou a procurar `~/storage/shared/Android/media/org.nx2a.*/keys` e, se o Termux não ler, a **copiar** pelo adb
+  (`creator_keys_copy`) só o arquivo com o nome do certificado para `~/dqxi-sgsr2/chaves` (pasta 700, arquivo 600). O teste
+  `test_key_copied_from_the_creator_on_the_phone` confere que o original fica com o mesmo hash, que a chave de outro certificado não é
+  copiada, que o expoente privado não aparece na saída e que o `preparar-diag` usa a cópia.
+
+**Sem a chave original não há instalação por cima.** A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.
 
