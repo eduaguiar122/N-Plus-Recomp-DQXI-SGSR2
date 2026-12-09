@@ -33,6 +33,26 @@ index 0000000..fdd3833
 +POSSIBILITY OF SUCH DAMAGE.
 +
 +SPDX-License-Identifier: BSD-3-Clause
+diff --git a/nxnative/dm/android/gfx_null.c b/nxnative/dm/android/gfx_null.c
+index 795093b..145947a 100644
+--- a/nxnative/dm/android/gfx_null.c
++++ b/nxnative/dm/android/gfx_null.c
+@@ -14,7 +14,14 @@
+ #include <time.h>
+ 
+ uint64_t guest_ns(void);
+-static uint64_t gpu_ticks(void) { uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; } return g * 12 / 625; }
++#ifndef DM_GAME_GPU_TICK_NUM
++#define DM_GAME_GPU_TICK_NUM 12ull
++#endif
++uint64_t dm_gpu_tick_num(void) {   // the same rate as gfx_vk_core.c (headless build)
++    const char *e = getenv("DM_GPU_TICK_RATE");
++    return e && !strcmp(e, "19.2") ? 12u : e && !strcmp(e, "614.4") ? 384u : (uint64_t)DM_GAME_GPU_TICK_NUM == 384u ? 384u : 12u;
++}
++static uint64_t gpu_ticks(void) { uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; } return g * dm_gpu_tick_num() / 625; }
+ 
+ // ---------------- memory pools: GPU address = CPU address ----------------
+ typedef struct { uint64_t lo, hi; } pool_ent;
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
 index 2e43af2..5928781 100644
 --- a/nxnative/dm/android/gfx_vk.h
@@ -46,6 +66,59 @@ index 2e43af2..5928781 100644
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) X(vkCmdDrawIndirectByteCountEXT) X(vkCmdDrawIndirectCount) X(vkCmdDrawIndexedIndirectCount) \
      X(vkGetRefreshCycleDurationGOOGLE) X(vkGetPastPresentationTimingGOOGLE)
+diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
+index f900a54..745f1a4 100644
+--- a/nxnative/dm/android/gfx_vk_core.c
++++ b/nxnative/dm/android/gfx_vk_core.c
+@@ -2059,7 +2059,26 @@ void mtl_exec_rest(const uint64_t *h, int n) { (void)h; (void)n; }
+ typedef struct cpend { uint64_t fence, frame; post_op *ops; int n; int slot, rslot; int npass; pass_meta pmeta[PASSQ]; struct cpend *next; } cpend;
+ static cpend *g_ch, *g_ct; static pthread_mutex_t g_cmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ccv = PTHREAD_COND_INITIALIZER;
+ uint64_t guest_ns(void);
+-static uint64_t gpu_ticks(void) { uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; } return g * 12 / 625; }
++// NVN counter ticks per 625 ns that the guest reads: 12 = 19.2 MHz (default), 384 = 614.4 MHz (game profile gpu_tick_rate 614.4, game.py
++// DM_GAME_GPU_TICK_NUM: DRAGON QUEST XI S, whose dynamic resolution reads its GPU time from these reports). N+ port: the published 3.7.6 source
++// writes that define but nothing read it, so the game took 19.2 MHz ticks as 614.4 MHz ones (frames 32 times shorter than they were). The test
++// switch DM_GPU_TICK_RATE=19.2 or 614.4 overrides the profile (read once). nvnDeviceGetTimestampInNanoseconds (hle_nvn.c) uses the same rate
++#ifndef DM_GAME_GPU_TICK_NUM
++#define DM_GAME_GPU_TICK_NUM 12ull
++#endif
++uint64_t dm_gpu_tick_num(void) {
++    static _Atomic uint64_t num;
++    uint64_t n = atomic_load_explicit(&num, memory_order_relaxed);
++    if (__builtin_expect(n != 0, 1)) return n;
++    const char *e = getenv("DM_GPU_TICK_RATE");
++    n = e && !strcmp(e, "19.2") ? 12u : e && !strcmp(e, "614.4") ? 384u : (uint64_t)DM_GAME_GPU_TICK_NUM;
++    if (n != 12u && n != 384u) n = 12u;
++    uint64_t z = 0;
++    if (atomic_compare_exchange_strong(&num, &z, n))
++        VKLOG("counter timestamps: %s MHz NVN ticks (%s)", n == 384u ? "614.4" : "19.2", e ? "DM_GPU_TICK_RATE" : "game profile gpu_tick_rate");
++    return atomic_load_explicit(&num, memory_order_relaxed);
++}
++static uint64_t gpu_ticks(void) { uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; } return g * dm_gpu_tick_num() / 625; }
+ // GPU time per NVN frame (the sum of its submissions' timestamp spans), for the timing line's GPU column: the frame a submission belongs to is the one being replayed
+ static uint64_t g_cur_frame, g_frame_gpu[64], g_frame_gpu_of[64];
+ void mtl_set_frame(uint64_t f) { __atomic_store_n(&g_cur_frame, f, __ATOMIC_RELAXED); }
+@@ -2111,8 +2130,9 @@ static void *completion_main(void *a) {
+         // also catches a counter wrap (a driver with fewer valid timestamp bits) and slow drift; a report then never lands past the guest clock.
+         static uint64_t g_ts_o; static int g_ts_set; uint64_t ts_end = now;
+         if (tend) {
+-            uint64_t qe = (uint64_t)((double)tend * V.props.limits.timestampPeriod * 12 / 625);   // GPU ticks → NVN ticks, the guest's 625/12 ns unit
+-            if (!g_ts_set || g_ts_o + qe > now || now - (g_ts_o + qe) > 1920000ull) { g_ts_o = now - qe; g_ts_set = 1; }   // 100 ms in NVN ticks
++            const uint64_t tn = dm_gpu_tick_num();   // NVN ticks per 625 ns
++            uint64_t qe = (uint64_t)((double)tend * V.props.limits.timestampPeriod * (double)tn / 625);   // GPU ticks → NVN ticks, the guest's 625/tn ns unit
++            if (!g_ts_set || g_ts_o + qe > now || now - (g_ts_o + qe) > 160000ull * tn) { g_ts_o = now - qe; g_ts_set = 1; }   // 100 ms in NVN ticks
+             ts_end = g_ts_o + qe;
+         }
+         for (int i = 0; i < c->n; i++) {
+@@ -2123,7 +2143,7 @@ static void *completion_main(void *a) {
+             // frame that took 33 ms and raised the resolution. A report without a usable query takes the submission's end on the same map.
+             uint64_t ts = ts_end, tq = 0;
+             if (o->q >= 0 && tend && vkGetQueryPoolResults(V.dev, g_cq, (uint32_t)o->q, 1, 8, &tq, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && tq && tq <= tend)
+-                ts = g_ts_o + (uint64_t)((double)tq * V.props.limits.timestampPeriod * 12 / 625);
++                ts = g_ts_o + (uint64_t)((double)tq * V.props.limits.timestampPeriod * (double)dm_gpu_tick_num() / 625);
+             // render_cond: a timestamp report's counter field is 0, as on the GPU (gfx_vk_exec.c render_cond evaluates conditions on it)
+             uint64_t rec[2] = {o->type == 0 || o->type == 0x10 ? (DM_GAME_RENDER_COND ? 0 : ts) : o->type == NVN_COUNTER_TYPE_SAMPLES_PASSED ? (1u << 20) : 0, ts}; memcpy((void *)(uintptr_t)o->addr, rec, sizeof rec);
+         }
 diff --git a/nxnative/dm/android/gfx_vk_exec.c b/nxnative/dm/android/gfx_vk_exec.c
 index eacc165..88f57e9 100644
 --- a/nxnative/dm/android/gfx_vk_exec.c
@@ -78,10 +151,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..2989635
+index 0000000..9a6acdd
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,487 @@
+@@ -0,0 +1,530 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -100,7 +173,7 @@ index 0000000..2989635
 +// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
 +// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
 +// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
-+#define SG_HOOK_REV "nplus-3.7.6-2026-12-09.2"
++#define SG_HOOK_REV "nplus-3.7.6-2026-12-09.3"
 +#include "gfx_vk_sgsr2.h"
 +#include "gfx_vk_sgsr2_frame.h"
 +#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
@@ -134,6 +207,7 @@ index 0000000..2989635
 +    // the output size SGSR2 holds to (sg_try_upscale), whether that one enlarges, and the presents in a row with a draw of another size and none of it
 +    uint32_t out_w, out_h; int out_up; uint64_t other_present, other_n, relocks;
 +    int ident, unconfigured; uint32_t last_rw, last_rh;   // N+ port: DM_VK_SGSR2_IDENT; no profile row; the last render rectangle (menu status)
++    int mon; uint64_t mon_fs;   // N+ port rev .3: the scene monitor (sg_scene_note) and the upscale draw it watches while SGSR 2 is off
 +} g_sg;
 +
 +// N+ port: where each setting comes from, in order: the graphics menu (vk_sgsr2_set, live: the menu's SGSR 2 page), env.txt / the environment
@@ -178,6 +252,7 @@ index 0000000..2989635
 +    int live_on = atomic_load_explicit(&g_sg_live_on, memory_order_relaxed), live_sharp = atomic_load_explicit(&g_sg_live_sharp, memory_order_relaxed),
 +        live_jit = atomic_load_explicit(&g_sg_live_jitter, memory_order_relaxed), live_dbg = atomic_load_explicit(&g_sg_live_debug, memory_order_relaxed);
 +    int was_on = g_sg.on;
++    { const char *mo = getenv("DM_VK_SCENE_MON"); g_sg.mon_fs = f ? strtoull(f, NULL, 16) : 0; g_sg.mon = g_sg.mon_fs && !(mo && !strcmp(mo, "0")); }
 +    g_sg.on = live_on >= 0 ? live_on > 0 : (e && atoi(e) > 0);
 +    g_sg.ident = id && atoi(id) > 0;
 +    if (!g_sg.on) {
@@ -327,9 +402,48 @@ index 0000000..2989635
 +    return src;
 +}
 +
++// N+ port (rev .3): the scene's render size, SGSR 2 on or off, for the graphics menu (vk_scene_res) and the log. The game's dynamic resolution renders
++// into part of a fixed allocation (DQXI: up to 1600x900 of 1600x900), and the last viewport into the scene depth at the colour's size says which part.
++// Once a present, at the game's upscale draw (the profile's fs) or SGSR 2's; every 600 presents one line: the smallest and largest size, the mean share
++// of the allocation's pixels, and how often the size changed. DM_VK_SCENE_MON=0 turns it off (it then costs nothing while SGSR 2 is off)
++static struct { _Atomic uint32_t rw, rh, aw, ah; _Atomic uint64_t present; uint64_t win0, frames, changes; uint32_t minw, minh, maxw, maxh, lw, lh; double share; } g_scene;
++int vk_scene_res(uint32_t *rw, uint32_t *rh, uint32_t *aw, uint32_t *ah) {   // 1: a size noted in the last 120 presents
++    uint64_t p = atomic_load_explicit(&g_scene.present, memory_order_relaxed);
++    *rw = atomic_load_explicit(&g_scene.rw, memory_order_relaxed); *rh = atomic_load_explicit(&g_scene.rh, memory_order_relaxed);
++    *aw = atomic_load_explicit(&g_scene.aw, memory_order_relaxed); *ah = atomic_load_explicit(&g_scene.ah, memory_order_relaxed);
++    return p && p + 120 >= g_tex_frame + 1 && *aw && *ah;
++}
++static void sg_scene_note(uint32_t rw, uint32_t rh, uint32_t aw, uint32_t ah) {
++    if (!g_sg.mon || atomic_load_explicit(&g_scene.present, memory_order_relaxed) == g_tex_frame + 1) return;
++    atomic_store_explicit(&g_scene.rw, rw, memory_order_relaxed); atomic_store_explicit(&g_scene.rh, rh, memory_order_relaxed);
++    atomic_store_explicit(&g_scene.aw, aw, memory_order_relaxed); atomic_store_explicit(&g_scene.ah, ah, memory_order_relaxed);
++    atomic_store_explicit(&g_scene.present, g_tex_frame + 1, memory_order_relaxed);
++    if (!g_scene.frames) { g_scene.win0 = g_tex_frame; g_scene.minw = g_scene.maxw = rw; g_scene.minh = g_scene.maxh = rh; g_scene.share = 0; g_scene.changes = 0; }
++    else if (rw != g_scene.lw || rh != g_scene.lh) g_scene.changes++;
++    if ((uint64_t)rw * rh < (uint64_t)g_scene.minw * g_scene.minh) { g_scene.minw = rw; g_scene.minh = rh; }
++    if ((uint64_t)rw * rh > (uint64_t)g_scene.maxw * g_scene.maxh) { g_scene.maxw = rw; g_scene.maxh = rh; }
++    g_scene.lw = rw; g_scene.lh = rh; g_scene.frames++; g_scene.share += (double)rw * (double)rh / ((double)aw * (double)ah);
++    if (g_tex_frame - g_scene.win0 >= 600) {
++        VKLOG("scene: render %ux%u..%ux%u of %ux%u, mean %.1f%% of its pixels, %llu size changes in %llu frames (presents %llu-%llu, SGSR 2 %s)",
++              g_scene.minw, g_scene.minh, g_scene.maxw, g_scene.maxh, aw, ah, 100.0 * g_scene.share / (double)g_scene.frames, (unsigned long long)g_scene.changes,
++              (unsigned long long)g_scene.frames, (unsigned long long)g_scene.win0, (unsigned long long)g_tex_frame, g_sg.on && !g_sg.failed ? "on" : "off");
++        g_scene.frames = 0;
++    }
++}
++// SGSR 2 off (or failed): the game's own upscale draw; its colour and this present's depth at that size, as sg_try_upscale finds them
++static void sg_scene_off(void) {
++    const tex_t *t; vkimg_t *src = sg_first_texture(S.sh[1], &t, NULL, 0);
++    if (!src || !g_sg.ndep || g_sg.dep_present != g_tex_frame) return;
++    for (int di = g_sg.ndep - 1; di >= 0; di--) if (g_sg.dep[di].t.d.width == src->w && g_sg.dep[di].t.d.height == src->h) {
++        uint32_t rw = (uint32_t)(g_sg.dep[di].rect_w + 0.5f), rh = (uint32_t)(g_sg.dep[di].rect_h + 0.5f);
++        if (rw >= 64 && rh >= 64 && rw <= src->w && rh <= src->h) sg_scene_note(rw, rh, src->w, src->h);
++        return;
++    }
++}
++
 +static void sg_note_draw(void) {
 +    sg_live(); if (!g_sg.read) sg_read();
-+    if (!g_sg.on) return;
++    if (!g_sg.on && !g_sg.mon) return;
 +    if (S.rt_has_dep && sg_depth_format(S.dfmt)) {
 +        if (g_sg.dep_present != g_tex_frame) { g_sg.ndep = 0; g_sg.dep_present = g_tex_frame; }
 +        const int cap = (int)(sizeof g_sg.dep / sizeof g_sg.dep[0]);
@@ -339,6 +453,7 @@ index 0000000..2989635
 +        float w = S.vp[0][2], h = S.vp[0][3]; if (w == 0 && h == 0) { w = (float)S.pass_w; h = (float)S.pass_h; }
 +        g_sg.dep[g_sg.ndep].t = S.rt_dep; g_sg.dep[g_sg.ndep].rect_w = fabsf(w); g_sg.dep[g_sg.ndep].rect_h = fabsf(h); g_sg.ndep++;
 +    }
++    if (!g_sg.on) return;   // the scene monitor needs only the depths
 +    // DM_VK_SGSR2_PRE's draw (the FXAA): what it read and what it wrote, for the upscale draw after it
 +    if (g_sg.pre_fs && S.sh[1] && S.sh[1]->key == g_sg.pre_fs && S.rt_has_col[0]) {
 +        const tex_t *t; if (sg_first_texture(S.sh[1], &t, NULL, 0) && t) { g_sg.pre.in = *t; g_sg.pre.out = S.rt_col[0]; g_sg.pre.present = g_tex_frame + 1; }
@@ -399,7 +514,8 @@ index 0000000..2989635
 +// Before begin_pass: 1 when SGSR2 drew this upscale draw's output (the draw is skipped), 0 to let the game's draw run.
 +static int sg_try_upscale(void) {
 +    sg_live(); if (!g_sg.read) sg_read();
-+    if (!g_sg.on || g_sg.failed || !S.sh[1] || S.sh[1]->key != g_sg.fs) return 0;
++    if (!g_sg.on || g_sg.failed) { if (g_sg.mon && S.sh[1] && S.sh[1]->key == g_sg.mon_fs) sg_scene_off(); return 0; }
++    if (!S.sh[1] || S.sh[1]->key != g_sg.fs) return 0;
 +    // The pipelines at the first upscale draw (in a menu, seconds after the start), not at the first complete frame in the 3D world: the first
 +    // device run with the hook ended there with "stack corruption detected" before vk_sgsr2_init's last line, and the steps before it in this
 +    // function only read memory. A driver that cannot compile a pass then fails at once, and the log line before the crash names the pass.
@@ -557,7 +673,7 @@ index 0000000..2989635
 +            VKLOG("SGSR2: jitter, present %llu: %llu draws into the %ux%u scene depth moved by %.3f,%.3f px; %llu into it not moved (depth test off, ALWAYS or NEVER)",
 +                  (unsigned long long)g_tex_frame, (unsigned long long)g_sg.jit_moved, dep->w, dep->h, g_sg.jx, g_sg.jy, (unsigned long long)g_sg.jit_kept); }
 +    }
-+    g_sg.last_rw = rw; g_sg.last_rh = rh;
++    g_sg.last_rw = rw; g_sg.last_rh = rh; sg_scene_note(rw, rh, src->w, src->h);
 +    if (g_sg.ident) {   // DM_VK_SGSR2_IDENT: the Vulkan identity of this frame's inputs and outputs (sg_ident)
 +        int full = g_sg.done < 3 || g_sg.done % 600 == 0;
 +        sg_ident(SG_ROLE_COLOR, src, src->img, src->fmt, src->w, src->h, g_sg.cview, full);
@@ -1559,10 +1675,10 @@ index 0000000..3b49be7
 +/* clip_to_prev = inverse(now) x before for row-vector world-to-clip matrices (Unreal Engine); 0 when singular or not finite. */
 +int vk_sgsr2_clip_to_prev(const float now[16], const float before[16], float out[4][4], int *same_camera);
 diff --git a/nxnative/dm/android/graphics_android.c b/nxnative/dm/android/graphics_android.c
-index 1bf6b53..1139d92 100644
+index 1bf6b53..4f465c9 100644
 --- a/nxnative/dm/android/graphics_android.c
 +++ b/nxnative/dm/android/graphics_android.c
-@@ -11,13 +11,16 @@
+@@ -11,13 +11,17 @@
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
@@ -1571,16 +1687,17 @@ index 1bf6b53..1139d92 100644
  #include <unistd.h>
  
 -enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR };
-+enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR, GP_SGSR2 };   // GP_SGSR2 last: the saved screen numbers keep their values
++enum { GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_CLOSE, GP_INFO, GP_ERROR, GP_SGSR2, GP_DQRES };   // new pages last: the saved screen numbers keep their values
  typedef struct {
      int scale, aniso, replay, async, fps, threads, dyn_scale, gpu_turbo, adaptive_fps;
      int frame_skip, present_filter, vsync_mode;
      int fg_mode, fg_target, fg_flow;
 +    int sg_on, sg_sharp, sg_jitter, sg_debug;   // SGSR 2 (temporal, in the replay; independent of LSFG): on, RCAS percent, jitter (0 off, 1 4x4, 2-4 Halton 8/16/32), debug picture 0-4
++    int ue_budget;   // N+ port rev .3: the game's dynamic resolution budgets (hle_fpslock.c ueb_tick): 0 the game's own, 100 scaled to the frame rate target, 85 / 70 lower still
  } graphics_choice;
  enum { GRAPHICS_SETTINGS_VERSION = 2 };
  static int write_graphics_settings(graphics_choice choice);
-@@ -30,6 +33,70 @@ static const char *const fg_mode_labels[] = {"Off", "1.5x", "2x", "3x"};
+@@ -30,6 +34,74 @@ static const char *const fg_mode_labels[] = {"Off", "1.5x", "2x", "3x"};
  static const int fg_target_options[] = {0, 60, 90};
  enum { FG_TARGET_N = (int)(sizeof fg_target_options / sizeof fg_target_options[0]) };
  static const int fg_flow_options[] = {100, 75, 50, 25};
@@ -1591,6 +1708,10 @@ index 1bf6b53..1139d92 100644
 +static const char *const sg_debug_labels[2][5] = {{"Off", "Change (pixel)", "Change (4x4)", "History weight", "Frame vs history"},
 +                                                  {"Desligada", "Mudan\u00e7a (pixel)", "Mudan\u00e7a (4\u00d74)", "Peso do hist\u00f3rico", "Quadro \u00d7 hist\u00f3rico"}};
 +static int sg_sharp_idx(int v) { for (int i = 0; i < 4; i++) if (sg_sharp_options[i] == v) return i; return 0; }
++static const int ue_budget_options[] = {0, 100, 85, 70};
++static const char *const ue_budget_labels[2][4] = {{"Game's own", "Matched to FPS", "Lighter (-15%)", "Lighter (-30%)"},
++                                                   {"Original do jogo", "Ajustada ao FPS", "Mais leve (-15%)", "Mais leve (-30%)"}};
++static int ue_budget_idx(int v) { for (int i = 0; i < 4; i++) if (ue_budget_options[i] == v) return i; return 0; }
 +// The SGSR 2 rows in the menu's language. The 3.7.6 classes.dex translates the rows it knows and shows the others as the host writes them, and
 +// the port keeps that dex (it holds code that is not in the published source): so the host writes the SGSR 2 rows in Portuguese itself when the
 +// Java menu is in Portuguese. The same decision as GameMenuTheme.portuguese(): the menu's own choice ("language" in
@@ -1651,24 +1772,28 @@ index 1bf6b53..1139d92 100644
  static pthread_mutex_t g_gfx_mu = PTHREAD_MUTEX_INITIALIZER;
  static _Atomic int g_gfx_on, g_gfx_hi = 2, g_gfx_ver;
  static _Atomic int g_frame_skip, g_present_filter, g_vsync_mode;
-@@ -42,6 +109,8 @@ extern void vk_fg_set_dll(const char *path) __attribute__((weak));
+@@ -42,6 +114,11 @@ extern void vk_fg_set_dll(const char *path) __attribute__((weak));
  extern int vk_fg_status(char *buf, size_t n) __attribute__((weak));
  extern void dm_graphics_lsfg_import(void) __attribute__((weak));
  extern int dm_drivers_lsfg_path(char *out, int cap) __attribute__((weak));
 +extern void vk_sgsr2_set(int on, int sharp_pct, int jitter, int debug) __attribute__((weak));   // gfx_vk_exec_sgsr2.inc (absent in a headless build)
 +extern int vk_sgsr2_status(char *buf, size_t n) __attribute__((weak));
++extern void dm_ue_budget_set(int pct) __attribute__((weak));   // hle_fpslock.c (rev .3)
++extern int dm_ue_budget_info(float base[4], float now[4], int *pref, int *target) __attribute__((weak));
++extern int vk_scene_res(uint32_t *rw, uint32_t *rh, uint32_t *aw, uint32_t *ah) __attribute__((weak));   // gfx_vk_exec_sgsr2.inc (rev .3)
  static const char *const filter_labels[] = {
      "Default (bilinear)", "Nearest neighbor", "Bicubic",
      "AMD FidelityFX Super Resolution 1", "Snapdragon GSR 1 (SGSR 1)"
-@@ -117,6 +186,7 @@ static void gfx_apply_live(const graphics_choice *choice) {
+@@ -117,6 +194,8 @@ static void gfx_apply_live(const graphics_choice *choice) {
      atomic_store_explicit(&g_frame_skip, choice->frame_skip, memory_order_relaxed);
      atomic_store_explicit(&g_present_filter, choice->present_filter, memory_order_relaxed);
      if (vk_fg_set) vk_fg_set(choice->fg_mode, choice->fg_target, choice->fg_flow);
 +    if (vk_sgsr2_set) vk_sgsr2_set(choice->sg_on, choice->sg_sharp, choice->sg_jitter, choice->sg_debug);   // live: the replay reads it at its next draw
++    if (dm_ue_budget_set) dm_ue_budget_set(choice->ue_budget);   // live: the next check, within 15 presents
      if (choice->dyn_scale < 0) { if (g_gfx.has_base_dyn) setenv("DM_DYN_SCALE", g_gfx.base_dyn, 1); else unsetenv("DM_DYN_SCALE"); }
      else if (choice->dyn_scale == 0) setenv("DM_DYN_SCALE", "0", 1);
      else { char b[16]; snprintf(b, sizeof b, "0.%d", choice->dyn_scale); setenv("DM_DYN_SCALE", b, 1); }
-@@ -139,7 +209,8 @@ void dm_graphics_init(const char *root) {
+@@ -139,7 +218,8 @@ void dm_graphics_init(const char *root) {
          .scale = 100,
          .aniso = af && aniso_ok(atoi(af)) ? atoi(af) : 0,
          .threads = 2,
@@ -1678,7 +1803,7 @@ index 1bf6b53..1139d92 100644
      };
      snprintf(g_gfx.path, sizeof g_gfx.path, "%s/graphics.settings", root);
      g_gfx.lsfg_path[0] = 0;
-@@ -187,6 +258,10 @@ void dm_graphics_init(const char *root) {
+@@ -187,6 +267,11 @@ void dm_graphics_init(const char *root) {
                  if (value == 0 || fg_target_idx(value) != 0) g_gfx.next.fg_target = value;
              }
              else if (sscanf(line, "fg_flow=%d", &value) == 1 && (value == 100 || value == 75 || value == 50 || value == 25)) g_gfx.next.fg_flow = value;
@@ -1686,48 +1811,66 @@ index 1bf6b53..1139d92 100644
 +            else if (sscanf(line, "sgsr2_jitter=%d", &value) == 1 && value >= 0 && value <= 4) g_gfx.next.sg_jitter = value;
 +            else if (sscanf(line, "sgsr2_debug=%d", &value) == 1 && value >= 0 && value <= 4) g_gfx.next.sg_debug = value;
 +            else if (sscanf(line, "sgsr2=%d", &value) == 1 && (value == 0 || value == 1)) g_gfx.next.sg_on = value;
++            else if (sscanf(line, "ue_budget=%d", &value) == 1 && (value == 0 || ue_budget_idx(value) != 0)) g_gfx.next.ue_budget = value;
          }
          int read_ok = !ferror(f);
          if (fclose(f) != 0) read_ok = 0;
-@@ -256,8 +331,8 @@ static int write_graphics_settings(graphics_choice choice) {
+@@ -237,10 +322,10 @@ void dm_graphics_init(const char *root) {
+     g_gfx.active = g_gfx.next;
+     g_gfx.active.replay = effective(g_gfx.next.replay, g_gfx.base_replay);
+     g_gfx.active.async = effective(g_gfx.next.async, g_gfx.base_async);
+-    LOG("[graphics] fixed native 1x, anisotropy %d, replay %s, async pipelines %s, thread priority %s, fps_mode %d, fg %s",
++    LOG("[graphics] fixed native 1x, anisotropy %d, replay %s, async pipelines %s, thread priority %s, fps_mode %d, fg %s, sgsr2 %d, ue_budget %d",
+         g_gfx.active.aniso, g_gfx.active.replay ? "on" : "off", g_gfx.active.async ? "on" : "off",
+         g_gfx.active.threads == 0 ? "pouco" : g_gfx.active.threads == 1 ? "medio" : "maximo",
+-        g_gfx.active.fps, fg_mode_labels[fg_mode_idx(g_gfx.active.fg_mode)]);
++        g_gfx.active.fps, fg_mode_labels[fg_mode_idx(g_gfx.active.fg_mode)], g_gfx.active.sg_on, g_gfx.active.ue_budget);
+ }
+ int dm_graphics_fps_limit(void) { return fps_limit_for(g_gfx.active.fps); }
+ static int gfx_pending(void) {   // caller holds g_gfx_mu
+@@ -256,8 +341,8 @@ static int write_graphics_settings(graphics_choice choice) {
      char tmp[720]; snprintf(tmp, sizeof tmp, "%s.new", g_gfx.path);
      FILE *f = fopen(tmp, "w");
      if (!f) return 0;
 -    int ok = fprintf(f, "version=%d\nscene_scale=%d\nanisotropy=%d\nmultithread=%d\nasync_shaders=%d\nfps_limit=%d\nthread_priority=%d\ndyn_scale=%d\ngpu_turbo=%d\nadaptive_fps=%d\nframe_skip=%d\npresent_filter=%d\nvsync_mode=%d\nfg_mode=%d\nfg_target=%d\nfg_flow=%d\n",
 -                     GRAPHICS_SETTINGS_VERSION, choice.scale, choice.aniso, choice.replay, choice.async, choice.fps, choice.threads, choice.dyn_scale, choice.gpu_turbo, choice.adaptive_fps, choice.frame_skip, choice.present_filter, choice.vsync_mode, choice.fg_mode, choice.fg_target, choice.fg_flow) >= 0;
-+    int ok = fprintf(f, "version=%d\nscene_scale=%d\nanisotropy=%d\nmultithread=%d\nasync_shaders=%d\nfps_limit=%d\nthread_priority=%d\ndyn_scale=%d\ngpu_turbo=%d\nadaptive_fps=%d\nframe_skip=%d\npresent_filter=%d\nvsync_mode=%d\nfg_mode=%d\nfg_target=%d\nfg_flow=%d\nsgsr2=%d\nsgsr2_sharp=%d\nsgsr2_jitter=%d\nsgsr2_debug=%d\n",
-+                     GRAPHICS_SETTINGS_VERSION, choice.scale, choice.aniso, choice.replay, choice.async, choice.fps, choice.threads, choice.dyn_scale, choice.gpu_turbo, choice.adaptive_fps, choice.frame_skip, choice.present_filter, choice.vsync_mode, choice.fg_mode, choice.fg_target, choice.fg_flow, choice.sg_on, choice.sg_sharp, choice.sg_jitter, choice.sg_debug) >= 0;
++    int ok = fprintf(f, "version=%d\nscene_scale=%d\nanisotropy=%d\nmultithread=%d\nasync_shaders=%d\nfps_limit=%d\nthread_priority=%d\ndyn_scale=%d\ngpu_turbo=%d\nadaptive_fps=%d\nframe_skip=%d\npresent_filter=%d\nvsync_mode=%d\nfg_mode=%d\nfg_target=%d\nfg_flow=%d\nsgsr2=%d\nsgsr2_sharp=%d\nsgsr2_jitter=%d\nsgsr2_debug=%d\nue_budget=%d\n",
++                     GRAPHICS_SETTINGS_VERSION, choice.scale, choice.aniso, choice.replay, choice.async, choice.fps, choice.threads, choice.dyn_scale, choice.gpu_turbo, choice.adaptive_fps, choice.frame_skip, choice.present_filter, choice.vsync_mode, choice.fg_mode, choice.fg_target, choice.fg_flow, choice.sg_on, choice.sg_sharp, choice.sg_jitter, choice.sg_debug, choice.ue_budget) >= 0;
      if (fflush(f) || fsync(fileno(f))) ok = 0;
      if (fclose(f)) ok = 0;
      if (ok && rename(tmp, g_gfx.path) == 0) return 1;
-@@ -284,6 +359,7 @@ static int gfx_save(graphics_choice choice) {
+@@ -284,6 +369,8 @@ static int gfx_save(graphics_choice choice) {
          g_gfx.active.fg_mode = choice.fg_mode;
          g_gfx.active.fg_target = choice.fg_target;
          g_gfx.active.fg_flow = choice.fg_flow;
 +        g_gfx.active.sg_on = choice.sg_on; g_gfx.active.sg_sharp = choice.sg_sharp; g_gfx.active.sg_jitter = choice.sg_jitter; g_gfx.active.sg_debug = choice.sg_debug;
++        g_gfx.active.ue_budget = choice.ue_budget;
          gfx_apply_live(&choice);
          g_gfx.error[0] = 0;
          pthread_mutex_unlock(&g_gfx_mu);
-@@ -298,7 +374,8 @@ void dm_graphics_open(void) {
+@@ -298,7 +385,9 @@ void dm_graphics_open(void) {
  void dm_graphics_back(void) {
      pthread_mutex_lock(&g_gfx_mu);
      int home = g_gfx.screen == GP_HOME;
 -    g_gfx.screen = g_gfx.screen == GP_FRAMEGEN ? GP_PRESENT
-+    g_gfx.screen = g_gfx.screen == GP_SGSR2 ? GP_FRAMEGEN
++    g_gfx.screen = g_gfx.screen == GP_DQRES ? GP_SGSR2
++                 : g_gfx.screen == GP_SGSR2 ? GP_FRAMEGEN
 +                 : g_gfx.screen == GP_FRAMEGEN ? GP_PRESENT
                   : g_gfx.screen == GP_PRESENT ? GP_PERF
                   : g_gfx.screen == GP_INFO ? g_gfx.info_return : GP_HOME;
      g_gfx.ptr = -1;
-@@ -309,7 +386,7 @@ void dm_graphics_back(void) {
+@@ -309,8 +398,9 @@ void dm_graphics_back(void) {
  static int gfx_selectable(int row) {
      if (row == OVM_ROWS - 1) return 1;
      pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; pthread_mutex_unlock(&g_gfx_mu);
 -    if (screen == GP_HOME || screen == GP_PERF || screen == GP_FRAMEGEN) return row >= 1 && row <= 5;
 +    if (screen == GP_HOME || screen == GP_PERF || screen == GP_FRAMEGEN || screen == GP_SGSR2) return row >= 1 && row <= 5;
      if (screen == GP_PRESENT) return row == 1 || row == 2 || row == 3 || row == 5;
++    if (screen == GP_DQRES) return row == 1 || row == 2 || row == 5;
      return (screen == GP_CLOSE || screen == GP_INFO) && row == 5;
  }
-@@ -325,15 +402,22 @@ static void gfx_do(int row, int info, int direction) {
+ static void gfx_info(void) {
+@@ -325,15 +415,28 @@ static void gfx_do(int row, int info, int direction) {
      dm_haptics_android_tap();
      pthread_mutex_lock(&g_gfx_mu); int screen = g_gfx.screen; graphics_choice choice = g_gfx.next;
      if (screen == GP_INFO) { g_gfx.page++; pthread_mutex_unlock(&g_gfx_mu); gfx_changed(); return; }
@@ -1743,6 +1886,12 @@ index 1bf6b53..1139d92 100644
      }
      pthread_mutex_unlock(&g_gfx_mu);
      if (screen == GP_CLOSE) { dm_graphics_finish(); return; }
++    if (screen == GP_DQRES) {
++        if (row == 1) choice.fps = choice.fps == 60 ? 0 : 60;   // off: the game's own limit (30 on Android: android.tsv DM_FPS_TARGET=30)
++        else if (row == 2) choice.ue_budget = ue_budget_options[(ue_budget_idx(choice.ue_budget) + (direction < 0 ? 3 : 1)) % 4];
++        else if (row == 5) { choice.fps = 0; choice.ue_budget = 0; }   // this page's defaults
++        gfx_save(choice); return;
++    }
 +    if (screen == GP_SGSR2) {
 +        if (row == 1) choice.sg_on = !choice.sg_on;
 +        else if (row == 2) choice.sg_sharp = sg_sharp_options[(sg_sharp_idx(choice.sg_sharp) + (direction < 0 ? 3 : 1)) % 4];
@@ -1753,7 +1902,7 @@ index 1bf6b53..1139d92 100644
      if (screen == GP_FRAMEGEN) {
          if (row == 1) choice.fg_mode = fg_mode_options[(fg_mode_idx(choice.fg_mode) + (direction < 0 ? 3 : 1)) % 4];
          else if (row == 2) choice.fg_target = fg_target_options[(fg_target_idx(choice.fg_target) + (direction < 0 ? FG_TARGET_N - 1 : 1)) % FG_TARGET_N];
-@@ -413,6 +497,13 @@ void dm_graphics_command(int row, int value, int secondary) {
+@@ -413,6 +516,18 @@ void dm_graphics_command(int row, int value, int secondary) {
          else if (row == 4) { dm_haptics_android_tap(); if (dm_graphics_lsfg_import) dm_graphics_lsfg_import(); return; }
          else if (row == 5) { gfx_info(); return; }
          else return;
@@ -1764,10 +1913,15 @@ index 1bf6b53..1139d92 100644
 +        else if (row == 4 && value <= 4) choice.sg_debug = value;
 +        else if (row == 5) { gfx_info(); return; }
 +        else return;
++    } else if (screen == GP_DQRES) {
++        if (row == 1 && value <= 1) choice.fps = value ? 60 : 0;
++        else if (row == 2 && value <= 3) choice.ue_budget = ue_budget_options[value];
++        else if (row == 5) { choice.fps = 0; choice.ue_budget = 0; }
++        else return;
      } else return;
      dm_haptics_android_tap(); gfx_save(choice);
  }
-@@ -457,10 +548,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -457,10 +572,10 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
      memset(rows, 0, sizeof(ov_srow) * OVM_ROWS);
      pthread_mutex_lock(&g_gfx_mu); GFX_ROW(6, OVS_BACK, "Back");
      int screen = g_gfx.screen;
@@ -1775,14 +1929,14 @@ index 1bf6b53..1139d92 100644
 -        static const int screens[] = {GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN};
 -        static const char *const sections[] = {"Rendering", "Performance", "Presentation options", "Frame generation (LSFG)"};
 -        view->count = 4;
-+    if (view && (screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN || screen == GP_SGSR2)) {
-+        static const int screens[] = {GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_SGSR2};
-+        static const char *const sections[] = {"Rendering", "Performance", "Presentation options", "Frame generation (LSFG)", "SGSR 2 (temporal upscaler)"};
-+        view->count = 5;
++    if (view && (screen == GP_HOME || screen == GP_PERF || screen == GP_PRESENT || screen == GP_FRAMEGEN || screen == GP_SGSR2 || screen == GP_DQRES)) {
++        static const int screens[] = {GP_HOME, GP_PERF, GP_PRESENT, GP_FRAMEGEN, GP_SGSR2, GP_DQRES};
++        static const char *const sections[] = {"Rendering", "Performance", "Presentation options", "Frame generation (LSFG)", "SGSR 2 (temporal upscaler)", "60 FPS and resolution"};
++        view->count = 6;
          if (view->index >= 0 && view->index < view->count) {
              screen = screens[view->index];
              view->section = sections[view->index];
-@@ -568,15 +659,46 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -568,15 +683,71 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
              snprintf(rows[5].right, sizeof rows[5].right, "%s",
                       fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Import Lossless.dll"));
          } else {
@@ -1816,6 +1970,31 @@ index 1bf6b53..1139d92 100644
 +        snprintf(rows[4].right, sizeof rows[4].right, "%s", rows[4].options[rows[4].value]);
 +        GFX_ROW(5, OVS_BUTTON, "%s", pt ? "Situa\u00e7\u00e3o do SGSR 2" : "SGSR 2 status");   // own label: the 3.7.6 dashboard groups rows by label/section
 +        snprintf(rows[5].right, sizeof rows[5].right, "%s", view ? sg_st : ">");
++    } else if (screen == GP_DQRES) {
++        const int pt = sg_pt();
++        GFX_ROW(0, OVS_TITLE, "%s", pt ? "60 FPS e resolu\u00e7\u00e3o" : "60 FPS and resolution");
++        snprintf(rows[0].right, sizeof rows[0].right, "%s", g_gfx.next.fps != g_gfx.active.fps ? (pt ? "Reinicie" : "Restart") : (pt ? "Ao vivo" : "Live"));
++        GFX_ROW(1, OVS_CHOICE, "%s", pt ? "Modo 60 FPS" : "60 FPS mode");
++        rows[1].option_count = 2; rows[1].value = g_gfx.next.fps == 60;
++        snprintf(rows[1].options[0], sizeof rows[1].options[0], "%s", pt ? "Desligado (30 FPS)" : "Off (30 FPS)");
++        snprintf(rows[1].options[1], sizeof rows[1].options[1], "%s", pt ? "Ligado (60 FPS)" : "On (60 FPS)");
++        if (g_gfx.next.fps != g_gfx.active.fps) snprintf(rows[1].right, sizeof rows[1].right, "%s", pt ? "Reinicie o jogo" : "Restart the game");
++        else snprintf(rows[1].right, sizeof rows[1].right, "%s", rows[1].options[rows[1].value]);
++        GFX_ROW(2, OVS_CHOICE, "%s", pt ? "Resolu\u00e7\u00e3o din\u00e2mica do jogo" : "Game's dynamic resolution");
++        rows[2].option_count = 4; rows[2].value = ue_budget_idx(g_gfx.next.ue_budget);
++        for (int i = 0; i < 4; i++) snprintf(rows[2].options[i], sizeof rows[2].options[i], "%s", ue_budget_labels[pt][i]);
++        snprintf(rows[2].right, sizeof rows[2].right, "%s", rows[2].options[rows[2].value]);
++        float ub[4] = {0}, un[4] = {0}; int upref = 0, utarget = 0, ust = dm_ue_budget_info ? dm_ue_budget_info(ub, un, &upref, &utarget) : 0;
++        if (ust > 0) GFX_ROW(3, OVS_NOTE, "%s %.1f/%.1f/%.1f/%.1f ms (%s %.0f/%.0f/%.0f/%.0f)", pt ? "Or\u00e7amento" : "Budget", un[0], un[1], un[2], un[3],
++                             pt ? "jogo" : "game", ub[0], ub[1], ub[2], ub[3]);
++        else if (ust < 0) GFX_ROW(3, OVS_NOTE, "%s", pt ? "Or\u00e7amento: recusado (estrutura diferente)" : "Budget: refused (different structure)");
++        else GFX_ROW(3, OVS_NOTE, "%s", pt ? "Or\u00e7amento: aguardando o jogo" : "Budget: waiting for the game");
++        uint32_t srw = 0, srh = 0, saw = 0, sah = 0;
++        if (vk_scene_res && vk_scene_res(&srw, &srh, &saw, &sah))
++            GFX_ROW(4, OVS_NOTE, "%s %ux%u %s %ux%u (%.0f%%)", pt ? "Cena:" : "Scene:", srw, srh, pt ? "de" : "of", saw, sah, 100.0 * srw * srh / ((double)saw * sah));
++        else GFX_ROW(4, OVS_NOTE, "%s", pt ? "Cena: aguardando um quadro 3D" : "Scene: waiting for a 3D frame");
++        GFX_ROW(5, OVS_BUTTON, "%s", pt ? "Restaurar padr\u00f5es desta p\u00e1gina" : "Restore this page's defaults");
++        snprintf(rows[5].right, sizeof rows[5].right, "%s", pt ? "30 FPS, original" : "30 FPS, game's own");
      } else if (screen == GP_CLOSE) {
          GFX_ROW(0, OVS_TITLE, "Apply on next launch?"); GFX_ROW(1, OVS_NOTE, "Save your game before closing."); GFX_ROW(2, OVS_NOTE, "Unsaved progress will be lost.");
          GFX_ROW(3, OVS_NOTE, "Scene resolution stays native 1x."); GFX_ROW(4, OVS_NOTE, "Recovery: app icon > Default graphics or Profile defaults.");
@@ -1831,20 +2010,26 @@ index 1bf6b53..1139d92 100644
          if (screen == GP_ERROR) snprintf(text, sizeof text, "%s", g_gfx.error);
          else snprintf(text, sizeof text,
              "Vulkan caches pipelines on disk.\nScene resolution stays native 1x.\n"
-@@ -584,8 +706,14 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
+@@ -584,8 +755,20 @@ int dm_graphics_rows_page(ov_srow rows[OVM_ROWS], dm_menu_page *view) {
              "Screen scaling filter includes Bilinear, Nearest, Bicubic, AMD FSR 1 and Qualcomm SGSR 1.\n"
              "Import Lossless.dll for 1.5x, 2x or 3x frame generation.\n"
              "Limit generated output to 60 or 90 FPS, or use the multiplier alone.\n"
 -            "LSFG status: %s\n%s",
 -            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"), g_gfx.runtime);
 +            "LSFG status: %s\n"
-+            "%s %s\n%s",
++            "%s %s\n%s\n%s",
 +            fg_st[0] ? fg_st : (g_gfx.lsfg_dll_ready ? "Lossless.dll ready" : "Not imported"),
 +            pt ? "O SGSR 2 troca o upscale do pr\u00f3prio jogo pelo upscaler temporal da Qualcomm (profundidade e reproje\u00e7\u00e3o da c\u00e2mera). Ele roda antes do HUD e "
 +                 "antes do LSFG, e \u00e9 independente dos dois.\nSitua\u00e7\u00e3o do SGSR 2:"
 +               : "SGSR 2 replaces the game's own upscale with Qualcomm's temporal upscaler (depth and camera reprojection). It runs before the HUD and "
 +                 "before LSFG, and is independent of both.\nSGSR 2 status:",
-+            sg_st, g_gfx.runtime);
++            sg_st,
++            pt ? "60 FPS e resolu\u00e7\u00e3o: o modo 60 FPS pede 60 ao pr\u00f3prio jogo (reinicie o jogo; a velocidade do jogo n\u00e3o muda). A resolu\u00e7\u00e3o din\u00e2mica do jogo "
++                 "reduz a resolu\u00e7\u00e3o da cena quando a GPU n\u00e3o d\u00e1 conta: 'Ajustada ao FPS' adapta os or\u00e7amentos de tempo dela aos 60 FPS; 'Mais leve' "
++                 "baixa a resolu\u00e7\u00e3o mais cedo. Experimental."
++               : "60 FPS and resolution: 60 FPS mode asks the game itself for 60 (restart the game; game speed does not change). The game's dynamic resolution "
++                 "lowers the scene's resolution when the GPU falls behind: 'Matched to FPS' fits its time budgets to 60 FPS; 'Lighter' lowers the resolution sooner. Experimental.",
++            g_gfx.runtime);
          char lines[48][80]; int n = gfx_lines(text, lines, 48), pages = (n + 3) / 4; if (pages < 1) pages = 1;
          int page = dm_menu_slice(view, &g_gfx.page, pages);
          GFX_ROW(0, OVS_TITLE, "%s", screen == GP_ERROR ? "Rendering error" : "Rendering information"); snprintf(rows[0].right, sizeof rows[0].right, "%d/%d", page + 1, pages);
@@ -2873,3 +3058,169 @@ index cee93c3..db9424c 100644
 +# shader, the View constant buffer (fs, c0, WorldToClip at byte 64, ViewToClip at byte 384), reverse-Z depth, and the FXAA draw before it (its input
 +# is taken, before the edge blur). Measured on DQXI 1.0.4 (DQXI-Android-Lab). Off until the player turns it on in the graphics menu (SGSR 2 page).
 +sgsr2	fs=bf89a9ea913b4025 view=ede44d334b976bb1:0:64:384 depth=reverse pre=8c4b1b9a9a98ab61
+diff --git a/nxnative/dm/gfx/nvn/hle_nvn.c b/nxnative/dm/gfx/nvn/hle_nvn.c
+index dac8eca..7dc312b 100644
+--- a/nxnative/dm/gfx/nvn/hle_nvn.c
++++ b/nxnative/dm/gfx/nvn/hle_nvn.c
+@@ -2669,8 +2669,18 @@ NVN(nvnCommandBufferDrawTransformFeedback, void, NVNcommandBuffer *c, NVNdrawPri
+ NVN(nvnDeviceGetTextureHandle, NVNtextureHandle, const NVNdevice *d, int tex, int samp) { (void)d; return (NVNtextureHandle)((uint64_t)(uint32_t)tex | (uint64_t)(uint32_t)samp << 20); }
+ // Handle for texel fetches only (Monster Hunter Rise): a fetch reads the texture descriptor and no sampler, so the handle is the texture ID with sampler ID 0
+ NVN(nvnDeviceGetTexelFetchHandle, NVNtextureHandle, const NVNdevice *d, int tex) { (void)d; return (NVNtextureHandle)(uint64_t)(uint32_t)tex; }
+-// Counter timestamps are 19.2 MHz GPU ticks (nvn_mtl.m gpu_ticks: ns × 12 / 625); convert back to ns. They used to be returned as is, about 52 times smaller than GetCurrentTimestampInNanoseconds, so subtracting one from the other gave garbage
+-NVN(nvnDeviceGetTimestampInNanoseconds, uint64_t, const NVNdevice *d, const NVNcounterData *c) { (void)d; return c->timestamp * 625 / 12; }
++// Counter timestamps are 19.2 MHz GPU ticks (nvn_mtl.m gpu_ticks: ns × 12 / 625); convert back to ns. They used to be returned as is, about 52 times smaller than GetCurrentTimestampInNanoseconds, so subtracting one from the other gave garbage.
++// N+ port: on Android the rate is the game profile's (gfx_vk_core.c dm_gpu_tick_num: 614.4 MHz for gpu_tick_rate 614.4), the same as the reports
++#if defined(__ANDROID__)
++extern uint64_t dm_gpu_tick_num(void) __attribute__((weak));
++#endif
++NVN(nvnDeviceGetTimestampInNanoseconds, uint64_t, const NVNdevice *d, const NVNcounterData *c) {
++    (void)d;
++#if defined(__ANDROID__)
++    if (dm_gpu_tick_num) return c->timestamp * 625 / dm_gpu_tick_num();
++#endif
++    return c->timestamp * 625 / 12;
++}
+ // Current GPU time (ns): the same clock as the counter timestamps -- the guest clock (guest_ns, nvn_mtl.m gpu_ticks)
+ NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (void)d; return guest_ns(); }
+ NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
+diff --git a/nxnative/dm/host/hle_fpslock.c b/nxnative/dm/host/hle_fpslock.c
+index fb0ea6e..c9d76e6 100644
+--- a/nxnative/dm/host/hle_fpslock.c
++++ b/nxnative/dm/host/hle_fpslock.c
+@@ -5,6 +5,7 @@
+ #include "hle.h"
+ #include <mach/mach.h>
+ #include <sys/mman.h>
++#include <stdatomic.h>
+ 
+ // What a field holds: the frame rate as a float or int32, vsyncs per frame (60 / frame rate) as an int32, or the frame time in milliseconds or seconds as a float. Copies: consecutive copies of the value
+ // (Unreal keeps one for the game thread, one for the render thread). A row with no pointer (ptr_off 0) has its field at main + field: a constant in main's read-only data, which the loader
+@@ -193,6 +194,112 @@ static void imp_tick(uint8_t *base, int target) {
+     }
+ }
+ 
++// DRAGON QUEST XI S (main 1719aabf…, the same main in 1.0.3 and 1.0.4): the game's dynamic resolution time budgets. N+ port (rev .3). The Peanuts Native
++// port scales four float console variables with its frame cap (its FPSLocker rows at main+0x84ecdd8 / +0x84ecdf0 / +0x84ece08 / +0x84ece20: the value
++// pointers of TAutoConsoleVariable objects at main+0x84ecdc8, 0x18 apart; its README names them r.DynamicResolution.*TimeBudget, 28-35 ms in
++// SwitchEngine.ini, i.e. budgets for 30 fps, and reads 33 / 30 / 35 / 28 ms on a device). The game lowers the scene's size only when a frame takes longer
++// than its budget, so at 60 fps with the 30 fps budgets it drops frames instead. Here, without those rows: before anything is written, each object must
++// carry the vtable of t.MaxFPS's object (TAutoConsoleVariable<float>, found by name in this build, the row above), and both copies of each value must be
++// 8-100 ms; a different vtable refuses the whole feature for the run. The values the game set are kept as the base, and each becomes
++// base × 30 / target × preference / 100 (100 = scaled to the frame rate target; 85 and 70 lower it further, so the resolution drops sooner and further).
++// Preference 0 (the default) leaves the game's values or puts them back. Set by the graphics menu (dm_ue_budget_set, live) or DM_UE_DYNRES_BUDGET=0|100|85|70
++// at start. DM_UE_CVAR_SCAN=1 logs, read only, every float or int console variable object around them (value copies and help text), once.
++// UEB_BEGIN (sgsr2/tests/test_ue_budget.py compiles this block on its own, from the patch, with rd() over its own memory)
++enum { UEB_N = 4 };
++static const char k_ueb_build[] = "1719aabfa5eae42b132b65770b871288";
++static const uint64_t k_ueb_obj[UEB_N] = {0x84ecdc8, 0x84ecde0, 0x84ecdf8, 0x84ece10};
++static const uint64_t k_ueb_float_obj = 0x8501c38, k_ueb_int_obj = 0x85270b8;   // t.MaxFPS and nvn.SyncInterval (the rows above): their classes' vtables
++static _Atomic int g_ueb_pref = -1;   // -1: not read yet
++static struct { int on, state, waits, nlog, target; uint64_t ticks, vt_f, vt_i, val[UEB_N]; float base[UEB_N], now[UEB_N]; uint32_t wrote[UEB_N]; int written[UEB_N]; } g_ueb;
++static int ueb_pref_ok(int v) { return v == 0 || v == 100 || v == 85 || v == 70; }
++void dm_ue_budget_set(int pct) { if (ueb_pref_ok(pct)) atomic_store_explicit(&g_ueb_pref, pct, memory_order_relaxed); }
++// For the graphics menu: 1 written or ready, 0 waiting for the game (or not this game), -1 refused; the game's values and the ones in effect (ms)
++int dm_ue_budget_info(float base[UEB_N], float now[UEB_N], int *pref, int *target) {
++    for (int i = 0; i < UEB_N; i++) { base[i] = g_ueb.base[i]; now[i] = g_ueb.now[i]; }
++    *pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed); *target = g_ueb.target;
++    return !g_ueb.on ? 0 : g_ueb.state;
++}
++// An FString in the console object's first 0x80 bytes (its Help: a UTF-32 TCHAR pointer, then its length with the terminator and its capacity), as ASCII
++static void ueb_help(uint64_t obj, char *out, size_t n) {
++    out[0] = 0; uint8_t o[0x80]; if (!obj || !rd(obj, o, sizeof o)) return;
++    for (int off = 8; off + 16 <= (int)sizeof o; off += 8) {
++        uint64_t p; int32_t num, max; memcpy(&p, o + off, 8); memcpy(&num, o + off + 8, 4); memcpy(&max, o + off + 12, 4);
++        if (!p || num < 4 || num > 4096 || max < num) continue;
++        uint32_t ch[120]; int k = num - 1 < 120 ? num - 1 : 120; if (!rd(p, ch, 4 * (size_t)k)) continue;
++        int good = 1; for (int j = 0; j < k && j < 8; j++) if (ch[j] < 0x20 || ch[j] > 0x7e) good = 0;
++        if (!good) continue;
++        size_t w = 0; for (int j = 0; j < k && w + 1 < n; j++) { uint32_t c = ch[j]; out[w++] = c >= 0x20 && c < 0x7f ? (char)c : ' '; }
++        out[w] = 0; return;
++    }
++}
++static void ueb_scan(uint64_t b) {
++    int found = 0;
++    for (int64_t off = -0x600; off <= 0x900; off += 8) {
++        uint64_t a = b + k_ueb_obj[0] + (uint64_t)off, h[3]; if (!rd(a, h, sizeof h)) continue;
++        int fl = h[0] == g_ueb.vt_f, in = g_ueb.vt_i && h[0] == g_ueb.vt_i; if (!fl && !in) continue;
++        uint32_t v[2] = {0, 0}; if (h[2]) rd(h[2], v, sizeof v);
++        char help[124]; ueb_help(h[1], help, sizeof help); float f[2]; memcpy(f, v, sizeof f); found++;
++        if (fl) LOG("main: console variable scan main+%#llx: float %g / %g \"%s\"", (unsigned long long)(a - b), f[0], f[1], help);
++        else LOG("main: console variable scan main+%#llx: int %d / %d \"%s\"", (unsigned long long)(a - b), (int32_t)v[0], (int32_t)v[1], help);
++    }
++    LOG("main: console variable scan: %d float or int objects in main+%#llx..+%#llx (read only; DM_UE_CVAR_SCAN)", found,
++        (unsigned long long)(k_ueb_obj[0] - 0x600), (unsigned long long)(k_ueb_obj[0] + 0x900));
++}
++static void ueb_tick(uint8_t *base, int target) {
++    if (g_ueb.state < 0 || g_ueb.ticks++ % 15) return;   // every 15th present: the game sets them at start and when its own settings change
++    int pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
++    if (pref < 0) { const char *e = getenv("DM_UE_DYNRES_BUDGET"); int v = e ? atoi(e) : 0, unset = -1; if (!ueb_pref_ok(v)) v = 0;
++                    atomic_compare_exchange_strong(&g_ueb_pref, &unset, v); pref = atomic_load(&g_ueb_pref); }
++    uint64_t b = (uint64_t)(uintptr_t)base; g_ueb.target = target;
++    if (g_ueb.state == 0) {
++        uint64_t vf = 0, vi = 0, vt[UEB_N], vp[UEB_N]; float f[UEB_N][2];
++        if (!rd(b + k_ueb_float_obj, &vf, 8) || !vf) return;   // not constructed yet
++        if (!rd(b + k_ueb_int_obj, &vi, 8)) vi = 0;
++        for (int i = 0; i < UEB_N; i++) {
++            if (!rd(b + k_ueb_obj[i], &vt[i], 8) || !rd(b + k_ueb_obj[i] + 0x10, &vp[i], 8) || !vt[i] || !vp[i]) return;
++            if (vt[i] != vf) {
++                g_ueb.state = -1;
++                LOG("[RED] main: dynamic resolution budget %d (main+%#llx) has vtable main+%#llx, not t.MaxFPS's main+%#llx (TAutoConsoleVariable<float>): budgets left as the game sets them",
++                    i, (unsigned long long)k_ueb_obj[i], (unsigned long long)(vt[i] - b), (unsigned long long)(vf - b));
++                return;
++            }
++            if (!rd(vp[i], f[i], sizeof f[i])) return;
++            if (!(f[i][0] >= 8 && f[i][0] <= 100 && f[i][1] >= 8 && f[i][1] <= 100)) {   // not set by the config yet (0 until then)
++                if (++g_ueb.waits == 400) LOG("main: dynamic resolution budget %d (main+%#llx) still %g / %g ms after 6000 presents; waiting", i, (unsigned long long)k_ueb_obj[i], f[i][0], f[i][1]);
++                return;
++            }
++        }
++        for (int i = 0; i < UEB_N; i++) { g_ueb.val[i] = vp[i]; g_ueb.base[i] = g_ueb.now[i] = f[i][0]; }
++        g_ueb.vt_f = vf; g_ueb.vt_i = vi; g_ueb.state = 1;
++        LOG("main: dynamic resolution budgets at main+%#llx (+0x18 each): TAutoConsoleVariable<float> as t.MaxFPS (vtable main+%#llx); the game's values %.3f %.3f %.3f %.3f ms "
++            "(render thread %.3f %.3f %.3f %.3f); preference %d, %d fps target", (unsigned long long)k_ueb_obj[0], (unsigned long long)(vf - b),
++            f[0][0], f[1][0], f[2][0], f[3][0], f[0][1], f[1][1], f[2][1], f[3][1], pref, target);
++        const char *sc = getenv("DM_UE_CVAR_SCAN"); if (sc && atoi(sc) == 1) ueb_scan(b);
++    }
++    int changed = 0, regame = 0;
++    for (int i = 0; i < UEB_N; i++) {
++        float cur[2]; if (!rd(g_ueb.val[i], cur, sizeof cur)) continue;
++        uint32_t cb; memcpy(&cb, &cur[0], 4);
++        int plaus = cur[0] >= 8 && cur[0] <= 100;
++        if (g_ueb.written[i] ? cb != g_ueb.wrote[i] && plaus : plaus && cur[0] != g_ueb.base[i]) { g_ueb.base[i] = cur[0]; g_ueb.written[i] = 0; regame = 1; }   // the game set its own value
++        if (!pref && !g_ueb.written[i]) { g_ueb.now[i] = cur[0]; continue; }   // never written: the game's value stays
++        float want = pref ? g_ueb.base[i] * 30.0f / (float)target * (float)pref / 100.0f : g_ueb.base[i];
++        if (want < 4.0f) want = 4.0f;
++        if (want > 100.0f) want = 100.0f;
++        uint32_t wb; memcpy(&wb, &want, 4);
++        for (int c = 0; c < 2; c++) {
++            uint32_t cc; memcpy(&cc, &cur[c], 4); if (cc == wb) continue;
++            uint32_t *p = (uint32_t *)(uintptr_t)(g_ueb.val[i] + 4 * (uint64_t)c);
++            dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, wb, __ATOMIC_RELAXED); changed = 1;
++        }
++        g_ueb.wrote[i] = wb; g_ueb.written[i] = pref != 0; g_ueb.now[i] = want;
++    }
++    if ((changed || regame) && g_ueb.nlog < 24) { g_ueb.nlog++;
++        LOG("main: dynamic resolution budgets %.3f %.3f %.3f %.3f ms (the game's %.3f %.3f %.3f %.3f%s; preference %d, %d fps target)", g_ueb.now[0], g_ueb.now[1], g_ueb.now[2], g_ueb.now[3],
++            g_ueb.base[0], g_ueb.base[1], g_ueb.base[2], g_ueb.base[3], regame ? ", newly set by the game" : "", pref, target); }
++}
++// UEB_END
++
+ void dm_fps_lock_tick(void) {
+ #if defined(DM_ANDROID)
+     extern void dm_code_mods_tick(void);
+@@ -205,6 +312,7 @@ void dm_fps_lock_tick(void) {
+         int nlocks = fps_row_count();
+         for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
+             for (int k = 0; k < nlocks; k++) if (!strcmp(g_mod[i].build_id, fps_row_get(k).build)) { if (nrow < FPS_MAX_ROWS) rows[nrow++] = k; base = g_mod[i].base; }
++            if (!strcmp(g_mod[i].build_id, k_ueb_build)) g_ueb.on = 1;   // DQXI S: its dynamic resolution budgets (ueb_tick)
+             if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
+             else if (!nrow) { imp_load(g_mod[i].build_id); if (g_nimp) base = g_mod[i].base; }
+         }
+@@ -241,6 +349,7 @@ void dm_fps_lock_tick(void) {
+                 LOG("main: %s%s %s → %s (%s)", row.what, row.copies > 1 ? (c ? " (render thread)" : " (game thread)") : "", was, now, src); }
+         }
+     }
++    if (g_ueb.on && base) ueb_tick(base, target);
+ }
+ 
+ // The Mac's DM_CTL "cvarf <main offset> <value>" (hle_hid.c), for trying an Unreal console variable while the game runs: the TAutoConsoleVariable at main+offset holds at +0x10
