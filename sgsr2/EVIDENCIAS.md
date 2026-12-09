@@ -146,6 +146,9 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | Workflow `sgsr2-engine.yml` | Testes → release → release com símbolos → recibo (`problems` = [], os três hashes iguais aos daqui) → artefatos com `SHA256SUMS`, LEIA-ME e licenças | COMPROVADO_BUILD (execução 48398530387, commit `6ea610d`) |
 | Artefato do motor (zip) | `bfe2c411d2e35731b2da9d86d8093701fa8b8262110aff26248c07b010785ee4`; baixado aqui, `sha256sum -c` OK, importado pelo `motor` do kit | COMPROVADO_BUILD |
 | Kit Termux (`identidade`, `motor`, `preparar-diag`, `instalar`, `depuracao`, `backup-dados`, `logcat`, `restaurar`) | Testado contra adb e aparelho simulados | COMPROVADO_BUILD (simulado); PENDENTE no aparelho |
+| Identidade no S24 Ultra (09/12, `identidade`) | Android 17 (SDK 37), arm64-v8a; port `org.nx2a.dragonquestxide.mobile.test` **1.0.3** (versionCode 196609), Title ID `01006C300E9F0000`, motor oficial N+ 3.7.0 `3227f755…` (build ID `a9c92b010224951f`), `debuggable` false no manifesto e no Android | COMPROVADO_DEVICE |
+| Motor SGSR 2 serve para o port 1.0.3 | O perfil do N+ 3.7.6 lista 1.0.3 e 1.0.4 com o mesmo executável (`main=1719aabf…`); só a 1.0.3 com o motor `cd1217d6…` fica com o motor antigo | COMPROVADO_CODIGO; no jogo PENDENTE |
+| Kit no celular real: `copiar-apk` saía calado | SIGPIPE do `grep -m` no `dumpsys` + `pipefail`; corrigido e reproduzido no teste com saída de ~1,5 MB | COMPROVADO_DEVICE (defeito) / COMPROVADO_BUILD (correção) |
 | `run-as` no S24 Ultra, saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
 | GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |

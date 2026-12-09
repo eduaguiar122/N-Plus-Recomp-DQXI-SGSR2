@@ -11,12 +11,15 @@
 #   estado                         resumo rápido: versão, motor instalado, env.txt e opções SGSR 2 salvas
 #   copiar-apk                     copia o APK instalado para ~/dqxi-sgsr2/apk/base-<versionCode>.apk (confere o hash no aparelho)
 #   motor <artefato.zip>           importa o motor baixado do GitHub Actions (dqxi-sgsr2-engine-<commit>.zip) e confere os hashes
-#   preparar <chave.json> <libdmhost.so>
-#                                  gera dqxi-sgsr2.apk e dqxi-restore.apk em ~/dqxi-sgsr2/out-<data> (verifica tudo)
-#   preparar-diag <chave.json> <libdmhost.so>
+#   chave                          procura em Downloads/Documents o arquivo de assinaturas do N+ com a chave do port copiado
+#   preparar [chave.json] [libdmhost.so]
+#                                  gera dqxi-sgsr2.apk e dqxi-restore.apk em ~/dqxi-sgsr2/out-<data> (verifica tudo); sem argumentos
+#                                  usa a chave achada pelo 'chave' e o último motor importado
+#   preparar-diag [chave.json] [libdmhost.so]
 #                                  o mesmo, com dqxi-sgsr2-debuggable.apk (android:debuggable=true: run-as, camadas de depuração)
-#   instalar <arquivo.apk>         compara com o APK instalado (assinatura, pacote, Title ID, versões, motor) e instala por cima
-#                                  (adb install -r); confere a versão e o hash depois; se for debuggable, testa o run-as
+#   instalar [arquivo.apk]         compara com o APK instalado (assinatura, pacote, Title ID, versões, motor) e instala por cima
+#                                  (adb install -r); confere a versão e o hash depois; se for debuggable, testa o run-as.
+#                                  Sem nome: o APK gerado mais recente (o debuggable, se houver)
 #   restaurar [dqxi-restore.apk]   instala o APK de restauração mais recente (motor e manifesto originais) com as mesmas verificações
 #   depuracao                      etapa 2: debuggable no Android, "run-as <pacote> id" e a lista (só nomes) da pasta privada
 #   backup-dados                   com o APK debuggable instalado: cópia (só leitura) da pasta privada do jogo, com hash
@@ -58,6 +61,8 @@ warn() { printf 'AVISO: %s\n' "$*" >&2; }
 TMPDIRS=()   # pastas temporárias desta execução (cópias de APK), apagadas na saída
 cleanup() { local d; for d in "${TMPDIRS[@]}"; do rm -rf "$d"; done; }
 trap cleanup EXIT
+# nenhuma saída calada: uma falha inesperada diz onde foi (só no nível de cima, para não repetir a mensagem dentro de $(...))
+trap 'rc=$?; (( BASH_SUBSHELL == 0 )) && printf "\nERRO inesperado (código %s) na linha %s do kit: %s\nMande um print desta tela.\n" "$rc" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 pick_device() {   # exatamente 1 aparelho (o mesmo celular listado duas vezes, localhost e mDNS, conta como 1), modelo e ABI conferidos
   local l st serial
@@ -102,15 +107,23 @@ game_closed() {
 }
 
 apk_path() {
-  local p; p="$(sh_dev "pm path $PKG" | sed -n 's/^package://p' | grep '/base.apk$' | head -n 1)"
-  [[ -n "$p" ]] || fail "o pacote $PKG não está instalado"
-  [[ "$(sh_dev "pm path $PKG" | grep -c '^package:')" == 1 ]] || fail "o pacote tem APKs divididos (split): este kit só trata o APK único do N+"
+  local paths p; paths="$(sh_dev "pm path $PKG" || true)"
+  p="$(sed -n 's/^package://p' <<< "$paths" | grep '/base.apk$' || true)"
+  if [[ -z "$p" ]]; then
+    local cand; cand="$(sh_dev "pm list packages" | sed -n 's/^package://p' | grep -iE 'dragonquest|nx2a' | tr '\n' ' ' || true)"
+    fail "o pacote $PKG não está instalado. Pacotes parecidos: ${cand:-nenhum}. Se for um deles: DQXI_PKG=<nome> bash dqxi_sgsr2.sh ..."
+  fi
+  [[ "$(grep -c '^package:' <<< "$paths")" == 1 ]] || fail "o pacote tem APKs divididos (split): este kit só trata o APK único do N+"
   printf '%s' "$p"
 }
 
-version_info() { sh_dev "dumpsys package $PKG" | grep -m2 -oE 'versionCode=[0-9]+|versionName=[^ ]+' | tr '\n' ' '; }
-version_code() { version_info | grep -oE 'versionCode=[0-9]+' | cut -d= -f2; }
-android_debuggable() { sh_dev "dumpsys package $PKG" | grep -m1 -oE 'pkgFlags=\[[^]]*\]' | grep -qw DEBUGGABLE && echo sim || echo não; }
+# a saída do dumpsys é lida inteira e só depois filtrada: um "grep -m" direto no fluxo fecha o cano antes do fim, o adb leva SIGPIPE e,
+# com pipefail, o script parava calado no celular de verdade (a saída real tem centenas de KB; a do teste simulado cabia no cano)
+pkg_dump() { sh_dev "dumpsys package $PKG"; }
+pkg_flags() { local d; d="$(pkg_dump)"; grep -m1 -oE 'pkgFlags=\[[^]]*\]' <<< "$d" || true; }
+version_info() { local d; d="$(pkg_dump)"; { grep -m2 -oE 'versionCode=[0-9]+|versionName=[^ ]+' <<< "$d" || true; } | tr '\n' ' '; }
+version_code() { local v; v="$(version_info)"; [[ "$v" =~ versionCode=([0-9]+) ]] && printf '%s' "${BASH_REMATCH[1]}"; true; }
+android_debuggable() { local f; f="$(pkg_flags)"; if [[ "$f" =~ (^|[^A-Z_])DEBUGGABLE([^A-Z_]|$) ]]; then echo sim; else echo não; fi; }
 
 pull_installed() {   # pull_installed <destino>: copia o base.apk instalado e confere o hash calculado no próprio aparelho
   local dst="$1" apk want got; apk="$(apk_path)"
@@ -198,7 +211,9 @@ cmd_copiar_apk() {
 }
 
 cmd_motor() {   # importa o artefato do GitHub Actions: só os 4 arquivos esperados (e os textos das licenças), hashes conferidos, marcas do SGSR 2 e do perfil
-  local z="${1:-}"; [[ -f "$z" ]] || fail "uso: motor <dqxi-sgsr2-engine-<commit>.zip>  (baixe pelo navegador: Actions > a execução > Artifacts)"
+  local z="${1:-}"
+  [[ -n "$z" ]] || fail "uso: motor ~/storage/downloads/dqxi-sgsr2-engine-<commit>.zip  (baixe pelo Drive ou pelo GitHub Actions)"
+  [[ -f "$z" ]] || fail "não achei o arquivo $z (o download terminou? confira o nome com:  ls ~/storage/downloads)"
   local d="$WORK/motor/$(stamp)"; mkdir -p "$d"
   python3 -I - "$z" "$d" <<'PY' || fail "o zip não é o artefato do motor"
 import re, sys, zipfile
@@ -219,16 +234,55 @@ PY
   printf '%s %s\n' "$(jget "$d/check-host.json" sha256)" "SGSR 2 do artefato $(jget "$d/engine-receipt.json" commit | cut -c1-12)" >> "$WORK/known-hosts.txt"
 }
 
+latest_apk_copy() { ls -t "$WORK"/apk/base-*.apk 2>/dev/null | head -n 1 || true; }
+latest_motor() { ls -t "$WORK"/motor/*/libdmhost.so 2>/dev/null | head -n 1 || true; }
+
+key_search() {   # key_search <sha256 do certificado>: arquivos .json das pastas comuns que têm a chave desse certificado (só os caminhos)
+  local -a dirs=("$HOME/storage/downloads" "$HOME/storage/shared/Download" "$HOME/storage/shared/Documents" "$HOME/storage/shared" "$WORK" "$HOME")
+  local -a files=() d f
+  for d in "${dirs[@]}"; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*.json; do [[ -f "$f" ]] && files+=("$f"); done
+  done
+  (( ${#files[@]} )) || return 0
+  kit find-key --signer "$1" --path "${files[@]}" || true
+}
+
+cmd_chave() {   # acha o arquivo de assinaturas do N+ que tem a chave do port copiado (o arquivo nunca sai do celular)
+  local apk; apk="$(latest_apk_copy)"; [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
+  local signer; signer="$(jget "$apk.inspect.json" signer_sha256)"
+  local found; found="$(key_search "$signer")"
+  if [[ -z "$found" ]]; then
+    echo "nenhum arquivo .json com a chave do certificado ${signer:0:12}… em Downloads, Documents, ~/dqxi-sgsr2 ou ~."
+    echo "A chave fica no computador em que o port foi criado: no N+ (Windows) abra 'Assinaturas dos seus jogos', escolha a linha"
+    echo "que termina em ${signer:0:12} e use 'Exportar a selecionada…'. O arquivo fica em %APPDATA%\\nx2android\\signing-key.json"
+    echo "se preferir copiá-lo. Coloque o arquivo em Downloads no celular e rode de novo: bash dqxi_sgsr2.sh chave"
+    return 1
+  fi
+  echo "chave do port encontrada (certificado ${signer:0:12}…):"
+  local f; while IFS= read -r f; do printf '  %s\n' "$f"; done <<< "$found"
+}
+
 cmd_preparar() {
   local key="${1:-}" host="${2:-}" extra="${3:-}"
-  [[ -f "$key" && -f "$host" ]] || fail "uso: preparar <chave.json> <libdmhost.so>   (ou preparar-diag)"
-  local apk; apk="$(ls -t "$WORK"/apk/base-*.apk 2>/dev/null | head -n 1)"
+  local apk; apk="$(latest_apk_copy)"
   [[ -n "$apk" ]] || fail "rode antes: copiar-apk"
+  if [[ -z "$key" || "$key" == auto ]]; then
+    local found; found="$(key_search "$(jget "$apk.inspect.json" signer_sha256)")"; key="${found%%$'\n'*}"
+    [[ -n "$key" ]] || { cmd_chave || true; fail "sem a chave do port não dá para gerar o APK (o Android recusaria outra assinatura)"; }
+    echo "chave: $key"
+  fi
+  if [[ -z "$host" || "$host" == ultimo ]]; then
+    host="$(latest_motor)"; [[ -n "$host" ]] || fail "rode antes: motor ~/storage/downloads/dqxi-sgsr2-engine-<commit>.zip"
+    echo "motor: $host"
+  fi
+  [[ -f "$key" ]] || fail "não achei o arquivo de chave $key (rode: bash dqxi_sgsr2.sh chave)"
+  [[ -f "$host" ]] || fail "não achei o motor $host"
   (cd "$WORK/apk" && sha256sum -c "$(basename "$apk").sha256" >/dev/null) || fail "a cópia do APK não confere com o hash salvo"
   local out="$WORK/out-$(stamp)"
   kit build --apk "$apk" --key "$key" --host "$host" --out "$out" $extra ${DQXI_ALLOW_UNKNOWN_SOURCE:+--allow-unknown-source}
   echo; echo "gerados em: $out"
-  echo "próximo passo: feche o jogo e rode  instalar $out/$( [[ -n "$extra" ]] && echo dqxi-sgsr2-debuggable.apk || echo dqxi-sgsr2.apk )"
+  echo "próximo passo: feche o jogo e rode  bash dqxi_sgsr2.sh instalar   (instala $out/$( [[ -n "$extra" ]] && echo dqxi-sgsr2-debuggable.apk || echo dqxi-sgsr2.apk ))"
 }
 
 install_checked() {   # install_checked <apk> <rótulo>: preflight contra o instalado, confirmação, adb install -r e conferência depois
@@ -270,7 +324,14 @@ install_checked() {   # install_checked <apk> <rótulo>: preflight contra o inst
 }
 
 cmd_instalar() {
-  local f="${1:-}"; [[ -f "$f" ]] || fail "uso: instalar <arquivo.apk>"
+  local f="${1:-}"
+  if [[ -z "$f" ]]; then
+    local out; out="$(ls -td "$WORK"/out-*/ 2>/dev/null | head -n 1 || true)"
+    for f in "${out}dqxi-sgsr2-debuggable.apk" "${out}dqxi-sgsr2.apk" ''; do [[ -n "$f" && -f "$f" ]] && break; done
+    [[ -n "$f" ]] || fail "nenhum APK gerado: rode antes preparar-diag (ou preparar)"
+    echo "APK mais recente: $f"
+  fi
+  [[ -f "$f" ]] || fail "não achei o arquivo $f"
   install_checked "$f" instalar
 }
 
@@ -287,7 +348,7 @@ cmd_depuracao() {   # etapa 2: o Android marcou DEBUGGABLE? run-as funciona? (n�
   local d="$WORK/relatorios"; mkdir -p "$d"
   local r; r="$d/depuracao-$(stamp).txt"
   local flags out rc
-  flags="$(sh_dev "dumpsys package $PKG" | grep -m1 -oE 'pkgFlags=\[[^]]*\]' || true)"
+  flags="$(pkg_flags)"
   set +e
   out="$(adb -s "$SERIAL" shell "run-as $PKG id" 2>&1 | tr -d '\r')"; rc=$?
   set -e
@@ -308,7 +369,7 @@ cmd_depuracao() {   # etapa 2: o Android marcou DEBUGGABLE? run-as funciona? (n�
 
 cmd_backup_dados() {   # cópia só de leitura da pasta privada (saves ficam nela), pelo run-as do APK debuggable
   pick_device; game_closed
-  sh_dev "run-as $PKG id" | grep -q '^uid=' || fail "o run-as não funciona: instale antes o APK debuggable (preparar-diag + instalar)"
+  [[ "$(sh_dev "run-as $PKG id 2>&1" || true)" == uid=* ]] || fail "o run-as não funciona: instale antes o APK debuggable (preparar-diag + instalar)"
   mkdir -p "$WORK/backup"
   local s; s="$(stamp)"
   local f="$WORK/backup/dados-$s.tar"
@@ -456,6 +517,7 @@ case "${1:-}" in
   estado) cmd_estado ;;
   copiar-apk) cmd_copiar_apk ;;
   motor) shift; cmd_motor "$@" ;;
+  chave) cmd_chave ;;
   preparar) shift; cmd_preparar "${1:-}" "${2:-}" ;;
   preparar-diag) shift; cmd_preparar "${1:-}" "${2:-}" --debuggable ;;
   instalar) shift; cmd_instalar "$@" ;;
@@ -472,5 +534,5 @@ case "${1:-}" in
   varredura-desligar) cmd_scan 0 ;;
   relogio-antigo) cmd_tick antigo ;;
   relogio-perfil) cmd_tick perfil ;;
-  *) sed -n '2,38p' "$0"; exit 1 ;;
+  *) sed -n '2,41p' "$0"; exit 1 ;;
 esac

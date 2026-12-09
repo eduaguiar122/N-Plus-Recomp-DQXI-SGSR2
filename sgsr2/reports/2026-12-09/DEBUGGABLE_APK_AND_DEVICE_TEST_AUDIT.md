@@ -233,12 +233,20 @@ bash dqxi_sgsr2.sh copiar-apk
 ```
 
 ```bash
-bash dqxi_sgsr2.sh preparar-diag ~/storage/downloads/assinaturas.json ~/dqxi-sgsr2/motor/<data>/libdmhost.so
+bash dqxi_sgsr2.sh chave
 ```
 
 ```bash
-bash dqxi_sgsr2.sh instalar ~/dqxi-sgsr2/out-<data>/dqxi-sgsr2-debuggable.apk
+bash dqxi_sgsr2.sh preparar-diag
 ```
+
+```bash
+bash dqxi_sgsr2.sh instalar
+```
+
+Sem argumentos, o `preparar-diag` usa a chave que o `chave` achou e o último motor importado, e o `instalar` usa o APK gerado mais
+recente. A primeira versão destas instruções tinha `<data>` no caminho; digitado literalmente, o bash entende `<` como "ler do
+arquivo data" (seção 12).
 
 ```bash
 bash dqxi_sgsr2.sh backup-dados
@@ -372,3 +380,43 @@ Os diagnósticos do N+ entram pelo `env.txt` (o kit faz backup e volta). Eles gr
 - O motor oficial `8f0edb7e…` continua não reproduzível (fontes não publicadas). A restauração volta ao motor que estava instalado,
   qualquer que seja.
 - Nada aqui mede desempenho; a matriz de `TESTE-60FPS.md` continua PENDENTE e deve ser feita com o APK **não** debuggable.
+
+## 12. Primeiro contato com o aparelho (09/12/2026)
+
+O dono rodou o kit no S24 Ultra (Termux, depuração por Wi-Fi do próprio aparelho, `adb connect 127.0.0.1:<porta>`) e mandou prints.
+Nada foi instalado.
+
+**Etapa 1, identidade** (COMPROVADO_DEVICE, saída do `identidade`):
+
+| Campo | Valor |
+|---|---|
+| Aparelho | SM-S928B, Android 17 (SDK 37), ABI arm64-v8a, SoC SM8650, Vulkan `adreno` |
+| Pacote | `org.nx2a.dragonquestxide.mobile.test`, **versionCode 196609, versionName 1.0.3** |
+| Title ID | `01006C300E9F0000` |
+| Motor instalado | `3227f755…` (motor oficial do N+ 3.7.0), build ID `a9c92b010224951f` |
+| Certificado | `9a2fce8cda3d…` (o kit só aceita a chave dele) |
+| `classes.dex` | `09de59e3…` |
+| debuggable | manifesto=false, Android=não. É o caso 1 previsto na seção 3.1 (A5): a edição será a troca de 4 bytes. |
+
+**DQXI 1.0.3, não 1.0.4.** O relatório anterior (REPORTADO) falava em 1.0.4 / 262145. O perfil do DQXI no N+ 3.7.6 (`games/01006C300E9F0000/game.tsv`)
+lista `v196608 1.0.3` com o **mesmo executável** da 1.0.4 (`main=1719aabfa5eae42b132b65770b871288`, o build id em que o rev `.3` confere
+os orçamentos). O `porter/menu_update.py` só segura o motor antigo para a 1.0.3 com o motor `cd1217d6…` (perfil antigo), que a ferramenta
+recusa, e que não é este caso. O shader que o SGSR 2 substitui (`bf89a9ea913b4025`) é do `GlobalShaderCache` do próprio Unreal em
+`pakchunk0`. Conclusão: o motor SGSR 2 serve para este port (COMPROVADO_CODIGO no N+; o comportamento no jogo é PENDENTE).
+
+**Defeito achado no aparelho e corrigido:** o `copiar-apk` saía calado (código 141).
+- Causa: `version_info` lia o `dumpsys package` com `grep -m2` direto no fluxo. No celular a saída tem centenas de KB, o `grep` fechava
+  o cano antes do fim, o `adb` levava SIGPIPE e, com `pipefail`, a atribuição `code="$(version_code)"` derrubava o script sem mensagem.
+  O adb simulado dos testes escrevia poucas linhas, que cabiam no cano, por isso os testes não pegaram.
+- Correção: a saída do `dumpsys` é lida inteira e filtrada depois (`pkg_dump`, `pkg_flags`). Um `trap ERR` passou a dizer a linha e o
+  comando de qualquer falha não prevista. O `dumpsys` simulado agora escreve ~1,5 MB, e o kit antigo falha nesse teste com o mesmo
+  código 141 do celular.
+- Também corrigido: `android_debuggable` tinha o mesmo risco, e poderia responder "não" para um app debuggable.
+
+**Usabilidade:**
+- `<data>` nas instruções foi digitado literalmente. Agora `preparar-diag` e `instalar` funcionam sem caminhos.
+- O comando novo `chave` procura em Downloads/Documents o arquivo de assinaturas que tem a chave do certificado instalado. Ele mostra só
+  o caminho, e o arquivo nunca sai do celular.
+- A chave fica no computador onde o port foi criado: `%APPDATA%\nx2android\signing-key.json` no Windows (`porter/paths.py` 35–36), ou
+  a exportação da tela "Assinaturas dos seus jogos" do N+ (`gui/signatures.py`).
+

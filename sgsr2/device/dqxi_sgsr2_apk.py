@@ -8,6 +8,7 @@ are kept by Android on an update install.
     dqxi_sgsr2_apk.py build     --apk base.apk --key KEY.json --host libdmhost.so --out DIR [--debuggable]
     dqxi_sgsr2_apk.py preflight --apk NEW.apk --installed INSTALLED.apk     (checks before an install; changes nothing)
     dqxi_sgsr2_apk.py check-host --host libdmhost.so                        (ARM64, SGSR 2 and DQXI profile markers, build ID)
+    dqxi_sgsr2_apk.py find-key --signer CERT_SHA256 --path a.json b.json     (which files hold that certificate's key; prints paths only)
 
 `build` writes two APKs and a receipt into DIR:
     dqxi-sgsr2.apk     the port with the SGSR 2 engine (versionCode + 1), manifest as the original
@@ -286,6 +287,21 @@ def select_key(path, signer):
     raise Refused('nenhuma chave deste arquivo assinou o APK: exporte as assinaturas do N+ que criou este port')
 
 
+def find_keys(signer, paths, max_size=4 << 20):
+    """The files among paths (signing-key.json or an N+ signature backup) that hold the key of this certificate, checked like select_key.
+    Unreadable, foreign or oversized files are skipped quietly: this only answers "which of these files is the key of my port"."""
+    found = []
+    for path in paths:
+        try:
+            if not Path(path).is_file() or Path(path).stat().st_size > max_size:
+                continue
+            select_key(path, signer)
+        except (Refused, OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+        found.append(str(path))
+    return found
+
+
 def check_host(host_path):
     blob = Path(host_path).read_bytes()
     if blob[:4] != b'\x7fELF' or blob[4] != 2 or struct.unpack_from('<H', blob, 18)[0] != 183:
@@ -472,9 +488,15 @@ def main(argv=None):
     f.add_argument('--allow-unknown-host', action='store_true')
     c = sub.add_parser('check-host')
     c.add_argument('--host', required=True)
+    k = sub.add_parser('find-key', help='print the files (one per line) that hold the private key of this certificate; never the key')
+    k.add_argument('--signer', required=True, help='sha256 of the APK signer certificate (inspect: signer_sha256)')
+    k.add_argument('--path', nargs='+', required=True)
     a = p.parse_args(argv)
     try:
-        if a.cmd == 'check-host':
+        if a.cmd == 'find-key':
+            for path in find_keys(a.signer, a.path):
+                print(path)
+        elif a.cmd == 'check-host':
             h = check_host(a.host)
             print(json.dumps(h, indent=1, sort_keys=True))
             if not (h['sgsr2'] and h['dqxi_profile']):

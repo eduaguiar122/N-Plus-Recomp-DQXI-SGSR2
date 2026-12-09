@@ -29,7 +29,7 @@ git clone --depth 1 -b dqxi/sgsr2-debuggable https://github.com/eduaguiar122/N-P
 cd ~/dqxi-kit/sgsr2/device
 ```
 
-Para atualizar depois:
+Para atualizar depois (faça isto antes de cada sessão de teste):
 
 ```bash
 git -C ~/dqxi-kit pull
@@ -57,9 +57,10 @@ O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vez
 | `estado` | Resumo rápido, linhas do `env.txt` e opções salvas | não |
 | `motor <artefato.zip>` | Importa o motor baixado do GitHub Actions e confere hashes, marcas e recibo | não |
 | `copiar-apk` | Copia o APK instalado para `~/dqxi-sgsr2/apk`, conferindo o hash no aparelho | não |
-| `preparar <chave> <motor>` | Gera `dqxi-sgsr2.apk` e `dqxi-restore.apk` | não |
-| `preparar-diag <chave> <motor>` | O mesmo, com `dqxi-sgsr2-debuggable.apk` | não |
-| `instalar <apk>` | Compara com o instalado, pede confirmação, `adb install -r`, confere depois | **sim** (instala por cima, mantém os dados) |
+| `chave` | Procura em Downloads/Documents o arquivo de assinaturas do N+ que tem a chave do port copiado (só mostra o caminho) | não |
+| `preparar [chave] [motor]` | Gera `dqxi-sgsr2.apk` e `dqxi-restore.apk`; sem argumentos usa a chave achada e o último motor importado | não |
+| `preparar-diag [chave] [motor]` | O mesmo, com `dqxi-sgsr2-debuggable.apk` | não |
+| `instalar [apk]` | Compara com o instalado, pede confirmação, `adb install -r`, confere depois; sem nome, o APK gerado mais recente | **sim** (instala por cima, mantém os dados) |
 | `restaurar [apk]` | Instala o `dqxi-restore.apk` mais novo, com as mesmas conferências | **sim** |
 | `depuracao` | `run-as <pacote> id` e a lista de nomes da pasta privada | não |
 | `backup-dados` | Copia a pasta privada do jogo (só leitura, exige o APK debuggable) | não |
@@ -67,6 +68,29 @@ O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vez
 | `diag-ligar` / `diag-desligar`, `varredura-*`, `relogio-*` | Chaves de diagnóstico no `env.txt`, sempre com backup | **sim** (`env.txt`) |
 | `restaurar-env [ultimo]` | Volta o `env.txt` ao original | **sim** (`env.txt`) |
 | `log`, `bench` | Logs do jogo e medição | não |
+
+Sequência sem nada para trocar (cada linha é um comando; rode dentro de `~/dqxi-kit/sgsr2/device`):
+
+```bash
+bash dqxi_sgsr2.sh identidade
+```
+```bash
+bash dqxi_sgsr2.sh motor ~/storage/downloads/dqxi-sgsr2-engine-6ea610d87ef32a976043b4022ca78777cfa8d09f.zip
+```
+```bash
+bash dqxi_sgsr2.sh copiar-apk
+```
+```bash
+bash dqxi_sgsr2.sh chave
+```
+```bash
+bash dqxi_sgsr2.sh preparar-diag
+```
+```bash
+bash dqxi_sgsr2.sh instalar
+```
+
+Nos textos de ajuda, `<algo>` é só um exemplo de nome: nunca digite os sinais `<` e `>` (o bash os entende como "ler/gravar arquivo").
 
 Tudo o que o kit grava fica em `~/dqxi-sgsr2` (relatórios, cópias, backups e logs). Nada é enviado para fora do celular.
 

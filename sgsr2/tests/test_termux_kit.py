@@ -77,16 +77,21 @@ def summary():
     return ax.summary(zipfile.ZipFile(inst).read('AndroidManifest.xml'))
 if me == 'pm':
     if a[:2] == ['path', PKG] and os.path.exists(inst): print('package:/data/app/pkg/base.apk'); sys.exit(0)
+    if a[:2] == ['list', 'packages']: print('package:com.android.settings'); print('package:' + PKG); sys.exit(0)
     sys.exit(1)
 if me == 'dumpsys':
     if a[:1] == ['battery']: print('  level: 80'); print('  temperature: 334')
     elif a[:1] == ['thermalservice']: print('Thermal Status: 1')
     elif a[:1] == ['meminfo']: print('        TOTAL PSS:  2100000            TOTAL RSS:  2300000')
     elif a[:2] == ['package', PKG] and os.path.exists(inst):
+        if os.environ.get('FAKE_DUMPSYS_FAIL'): sys.exit(5)
         s = summary()
         print('Packages:'); print('  Package [%s] (1a2b3c):' % PKG)
         print('    versionCode=%d minSdk=29 targetSdk=36' % s['version_code']); print('    versionName=%s' % s['version_name'])
         print('    pkgFlags=[ HAS_CODE %sALLOW_CLEAR_USER_DATA ]' % ('DEBUGGABLE ' if s['debuggable'] else ''))
+        # a real dumpsys package goes on for hundreds of KB (permissions, dexopt, queries...): more than a pipe holds, so a reader that
+        # stops early (grep -m) breaks the pipe, as on the phone
+        sys.stdout.write(''.join('      android.permission.FAKE_%06d: granted=true\n' % i for i in range(30000)))
     sys.exit(0)
 if me == 'run-as':
     if not a or a[0] != PKG or not summary()['debuggable']:
@@ -375,6 +380,57 @@ class InstallFlow(unittest.TestCase):
         self.assertIn('recusado na verificação', r.stderr)
         self.assertEqual(sha(self.installed), sha(diag))
         self.assertFalse(os.path.exists(os.path.join(self.root, 'UNINSTALLED')))
+
+    def test_key_and_engine_found_without_typing_paths(self):
+        # what a phone user does: copy, let the kit find the key among the files in Downloads, take the last imported engine,
+        # install the newest generated APK
+        downloads = os.path.join(self.home, 'storage', 'downloads')
+        os.makedirs(downloads)
+        motor = os.path.join(self.work, 'motor', '20261209-155853-426')
+        os.makedirs(motor)
+        shutil.copy(self.host, os.path.join(motor, 'libdmhost.so'))
+        self.kit('copiar-apk')
+        r = self.kit('chave', ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('Assinaturas dos seus jogos', r.stdout)
+        r = self.kit('preparar-diag', ok=False)
+        self.assertIn('sem a chave do port', r.stderr)
+        with open(os.path.join(downloads, 'outra chave.json'), 'w') as f:
+            json.dump(self.other, f)
+        with open(os.path.join(downloads, 'notas.json'), 'w') as f:
+            f.write('{"not": "a key"}')
+        with open(os.path.join(downloads, 'quebrado.json'), 'w') as f:
+            f.write('{')
+        right = os.path.join(downloads, 'assinaturas (1).json')
+        with open(right, 'w') as f:
+            json.dump({'format': 'n-plus-signing-keys', 'entries': [{'key': self.other}, {'key': self.key}]}, f)
+        r = self.kit('chave')
+        self.assertIn('  ' + right, r.stdout)
+        self.assertNotIn('outra chave', r.stdout)
+        self.assertNotIn(str(self.key['d']), r.stdout + r.stderr)
+        r = self.kit('preparar-diag')
+        self.assertIn('chave: ' + right, r.stdout)
+        self.assertIn('motor: ' + os.path.join(motor, 'libdmhost.so'), r.stdout)
+        r = self.kit('instalar')
+        self.assertIn('dqxi-sgsr2-debuggable.apk', r.stdout)
+        self.assertIn('RESULTADO: run-as funciona.', r.stdout)
+
+    def test_failures_are_never_silent(self):
+        # dumpsys failing on the phone: a clear message
+        r = self.kit('copiar-apk', ok=False, env={'FAKE_DUMPSYS_FAIL': '1'})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('não consegui ler o versionCode', r.stderr)
+        # a command the kit does not guard (here: ~/dqxi-sgsr2/apk is a file, so mkdir fails): the ERR trap names it, once
+        os.makedirs(self.work)
+        open(os.path.join(self.work, 'apk'), 'w').close()
+        r = self.kit('copiar-apk', ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stderr.count('ERRO inesperado'), 1, r.stderr)
+        self.assertIn('mkdir', r.stderr)
+
+    def test_other_package_name_is_suggested(self):
+        r = self.kit('identidade', ok=False, env={'DQXI_PKG': 'org.nx2a.outro.jogo'})
+        self.assertIn('Pacotes parecidos: org.nx2a.dragonquestxide.mobile.test', r.stderr)
 
     def test_device_checks(self):
         devices = os.path.join(self.root, 'devices.txt')
