@@ -37,3 +37,7 @@ na saída impedem os 60.
 Auditoria profunda (vetores de movimento, otimização e reconstrução): [PROMPT-CODEX-AUDITORIA-PROFUNDA.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX-AUDITORIA-PROFUNDA.md).
 Copilot Free em 5 mensagens: [PROMPT-COPILOT-FREE.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT-FREE.md).
 Pedidos curtos anteriores: [Copilot (plano Free)](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT.md) e [Codex](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX.md).
+
+Auditoria do Codex juntada à branch (merge `97a4b51`; o CI reproduziu os quatro SHA-256 do relatório):
+[CODEX_DEEP_AUDIT.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/reports/2026-12-10/CODEX_DEEP_AUDIT.md).
+Próximo teste no aparelho, motor `.4`: [TESTE-MOTOR-4.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-MOTOR-4.md).
