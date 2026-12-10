@@ -117,8 +117,9 @@ def parse(lines):
             pending = []
             # the first two colour formats are on the line itself: fill them in for an engine without /<format>
             cols = [a for a in atts if a['slot'].startswith('c')]
-            for i, a in enumerate(cols[:2]):
-                if a['fmt'] is None and cur_pass['cfmt'][i] > 0:
+            for a in cols:
+                i = int(a['slot'][1:])
+                if i < 2 and a['fmt'] is None and cur_pass['cfmt'][i] > 0:
                     a['fmt'] = cur_pass['cfmt'][i]
             for a in atts:
                 if a['slot'] == 'd' and a['fmt'] is None:
@@ -236,7 +237,11 @@ def analyze(folder):
     out.append(f'passes listados: {len(passes)}; tamanho da cena (passes com profundidade): {"%dx%d" % scene if scene else "(não achado)"}')
     scene_passes = [p for p in passes if scene and (p['w'], p['h']) == scene]
     out.append(f'passes no tamanho da cena: {len(scene_passes)}')
-    complete = bool(caps) and any(c['done'] for c in caps.values()) and len(presents) >= 2 and len(scene_passes) >= 4
+    window = next(iter(caps.values()), {})
+    complete = (len(caps) == 1 and window['done'] and window['to'] - window['from'] == 2
+                and presents == list(range(window['from'], window['to'] + 1))
+                and all(any(p['present'] == n for p in scene_passes) for n in presents)
+                and len(scene_passes) >= 4)
 
     # consumers: a later pass (same present) or dispatch that samples the image
     def consumers(p0, off):
@@ -246,41 +251,44 @@ def analyze(folder):
                 continue
             if off in q['reads'] or off in q['pre_reads']:
                 found.append(q)
+            if any(a['off'] == off for a in q['atts']):
+                break  # a later producer now owns this offset
         return found
 
     rg_dumps = [d for d in cap['dumps'].values() if d.get('kind') == 'rg']
     verdict, detail = None, []
-    best = None
+    matched = []
     for p, a in rg:
-        users = consumers(p, a['off'])
-        at_scene = scene is not None and a['w'] * a['h'] >= 0.5 * scene[0] * scene[1]
-        score = (2 if at_scene else 0) + (1 if users else 0) + (1 if a['fmt'] == 77 else 0)
-        if best is None or score > best[0]:
-            best = (score, p, a, users)
-    if not complete and not rg:
+        if not scene or (a['w'], a['h']) != scene or a['fmt'] != 77:
+            continue
+        # Rev .5 identifies a dump by present + pass, but pass numbers restart
+        # at each submission. Refuse ambiguous owners and multiple matching MRTs.
+        owners = [q for q in passes if (q['present'], q['pass']) == (p['present'], p['pass'])]
+        if len(owners) != 1 or sum(x['fmt'] in RG16 for x in p['atts']) != 1:
+            continue
+        for d in rg_dumps:
+            if (d.get('of') == (p['pass'], p['present'])
+                    and (d['fmt'], d['w'], d['h']) == (a['fmt'], a['w'], a['h'])
+                    and 0 <= d['nonzero'] <= a['w'] * a['h']):
+                matched.append((d, p, a, consumers(p, a['off'])))
+    all_formats = all(a['fmt'] is not None for p in passes for a in p['atts'])
+    if not complete or (not rg and not (all_formats and window.get('none'))):
         verdict = 'CAPTURA INCOMPLETA'
-        detail.append('A captura não terminou ou não pegou o jogo em movimento (poucos passes no tamanho da cena). Volte ao mapa, '
-                      'rode vetores-capturar de novo e ande com o personagem sem abrir menus.')
+        detail.append('Faltam quadros, formatos ou confirmação final do motor. Repita uma única captura no mapa.')
     elif not rg:
         verdict = 'O JOGO NÃO GERA VETORES DE MOVIMENTO NESTA CONFIGURAÇÃO'
-        detail.append(f'Nenhum dos {len(passes)} passes de {len(presents)} quadros escreveu um alvo de 2 canais de 16 bits (o formato da '
-                      'velocidade da Unreal 4.18, R16G16). O SGSR 2 não tem vetores do jogo para ler hoje.')
-        detail.append('Próximo passo: ligar o passe de velocidade da própria Unreal por uma variável de console (veja a lista abaixo) '
-                      'e repetir esta captura; se não houver variável que o ligue, gerar os vetores pela geometria (plano B).')
-    else:
-        score, p, a, users = best
-        written = any(d.get('nonzero', 0) > 0 for d in rg_dumps)
-        if score >= 3 and written:
-            verdict = 'VETORES DE MOVIMENTO DO JOGO ENCONTRADOS'
-            detail.append(f"Passe {p['pass']} (present {p['present']}) grava {fmt_name(a['fmt'])} {a['w']}x{a['h']} e "
-                          + (f"o passe {users[0]['pass']} lê depois" if users else 'nada o lê no mesmo quadro')
-                          + '. O SGSR 2 pode ler esse alvo direto (próximo passo: o motor passa a usá-lo no lugar da reprojeção só pela câmera).')
-        elif score >= 3:
-            verdict = 'ALVO DE VETORES ENCONTRADO, MAS VAZIO NESTA CAPTURA'
-            detail.append('O alvo existe, mas nenhum texel foi escrito: repita com personagens andando na tela.')
+        detail.append(f'Nenhum dos {len(passes)} passes de {len(presents)} quadros escreveu um alvo R16G16 na lista de anexos.')
+    elif matched:
+        d, p, a, users = max(matched, key=lambda row: (bool(row[0]['nonzero']), bool(row[3])))
+        if d['nonzero']:
+            verdict = 'CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS'
+            detail.append('Compare câmera parada, movimento conhecido e sinal nos dois eixos. Formato e ocupação ainda não identificam velocidade.')
         else:
-            verdict = 'ALVO DE 2 CANAIS ENCONTRADO, MAS NÃO PARECE A VELOCIDADE'
-            detail.append('O tamanho ou o uso não batem com a velocidade da cena: veja a lista de passes abaixo.')
+            verdict = 'CANDIDATO R16G16_UNORM VAZIO NO DUMP PAREADO'
+        detail.append(f"Present {p['present']}, passe {p['pass']}, {a['slot']}, texels escritos {d['nonzero']}, leitores posteriores {len(users)}.")
+    else:
+        verdict = 'ALVO DE DOIS CANAIS SEM DUMP NATIVO PAREADO'
+        detail.append('Confira formato, dimensão, present, submissão e passe antes de interpretar o conteúdo.')
     out += ['', f'VEREDITO: {verdict}'] + [f'  {t}' for t in detail]
 
     if rg:
@@ -344,12 +352,29 @@ def analyze(folder):
     return verdict, out
 
 
+RE_ID = re.compile(r'\[MV-ID\] pair ([12]) usable=([01]) eligible=(\d+)/(\d+) unsupported=(\d+)/(\d+) '
+                   r'overflow=(\d+)/(\d+) mesh=(\d+) bindings=(\d+)\s*$')
+
+
 def main(argv):
-    if len(argv) != 2 or not os.path.isdir(argv[1]):
+    summary = len(argv) == 3 and argv[1] == '--resumo'
+    if (len(argv) != 2 and not summary) or not os.path.isdir(argv[-1]):
         print(__doc__)
         return 2
-    verdict, out = analyze(argv[1])
-    print('\n'.join(out))
+    folder = argv[-1]
+    verdict, out = analyze(folder)
+    if summary:
+        print('VEREDITO:', verdict)
+        rows = [m.groups() for line in read_lines(os.path.join(folder, 'log.txt'))
+                if (m := RE_ID.search(line))]
+        if [r[0] for r in rows] != ['1', '2'] or verdict == 'CAPTURA INCOMPLETA':
+            print('Identidade: sem par completo da sonda .6.')
+        else:
+            for pair, usable, na, nb, ua, ub, oa, ob, mesh, bindings in rows:
+                print(f'Par {pair}: válido={usable}, elegíveis={na}/{nb}, sem suporte={ua}/{ub}, '
+                      f'excedentes={oa}/{ob}, malha 1:1={mesh}, malha+UBO 1:1={bindings}')
+    else:
+        print('\n'.join(out))
     return 0 if verdict and verdict != 'CAPTURA INCOMPLETA' else 1
 
 

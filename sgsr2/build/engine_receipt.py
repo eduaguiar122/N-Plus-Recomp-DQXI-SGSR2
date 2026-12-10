@@ -26,7 +26,7 @@ ZIP_SHA = {'3.7.6': '435c21c4c413f0c47077e53d8728d28e00c509ce2a6f5d7e78daab676a2
 EXPECTED = {'3.7.6': {'release': '3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb',
                       'symbols_lib': 'c7ffe0714d739e88a2ba6ea08bf9b0522987e233de0fcb24b1fd0672c5f08105',
                       'symbols_debug': '0f4c56a8262b17180c964745846613459394091be9d82b0d5489a228b253c93c'}}
-HOOK_REV = 'nplus-3.7.6-2026-12-10.5'
+HOOK_REV = 'nplus-3.7.6-2026-12-10.6'
 # the library is a combined work (GPL-3.0-or-later, see sgsr2/LICENCAS.md section 4): every artifact carries these texts, taken from the
 # extracted N+ tree the build used (the BSD-3 one is created by the patch), plus the AMD MIT notice kept in the RCAS shader header
 LICENSE_FILES = (('LICENSE-GPL-3.0.txt', 'dm/android/lsfg/COPYING'), ('LICENSE-lsfg.md', 'dm/android/lsfg/LICENSE.md'),
@@ -135,7 +135,7 @@ def main(argv=None):
         'engine': {**elf.info(lib), 'sgsr2_marker': host['sgsr2'], 'dqxi_profile_marker': host['dqxi_profile'], 'install': True},
         'symbols': {**elf.info(dbg), 'pairs_with_engine': not pair, 'install': False},
         'reference_release': {**elf.info(ref), 'install': False,
-                              'note': 'build_host.sh without --symbols: the rev .3 release; the engine above is the same code compiled with -g'},
+                              'note': 'build_host.sh without --symbols: the reference release; the engine above is the same code compiled with -g'},
         'code_vs_reference': {'loaded_sections_compared': compared, 'differences': same, 'instruction_level': classified},
         'matches_development_build': {k: got[k] == exp.get(k) for k in got},
         'problems': problems,

@@ -38,6 +38,8 @@
 #                                  lista (só leitura, no log) as variáveis de console vizinhas dos orçamentos da resolução dinâmica
 #   relogio-antigo | relogio-perfil
 #                                  teste A/B: relógio da GPU de 19,2 MHz (como antes do rev .3) ou o do perfil do jogo (614,4 MHz)
+#   vetores-identidade                 motor .6: censo com pareamento de malhas e bindings (três quadros)
+#   vetores-resumo [pasta]             imprime apenas veredito e contagens para compartilhar
 #   vetores-ligar | vetores-desligar
 #                                  censo dos vetores de movimento (motor rev .5): o motor espera o pedido de captura e o jogo lista
 #                                  as variáveis de console no log (só leitura; não muda a imagem nem o save). Com o jogo fechado
@@ -574,14 +576,16 @@ cmd_vetores_capturar() {   # pede a captura ao motor (arquivo mv_capturar), espe
     adb -s "$SERIAL" pull "$REMOTE/$name.f32" "$d/$name.f32" >/dev/null 2>&1 || warn "não consegui copiar $name.f32"
     n=$(( n + 1 ))
   done < <({ grep -E 'pass dump [0-9]+: [0-9]+x[0-9]+ RG16 format' "$d/log.txt" || true; } | grep -oE 'pass_[0-9]{2}\.ppm$' | sort -u)
-  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || true
+  local verdict_status=0
+  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || verdict_status=$?
   echo; cat "$d/relatorio.txt"; echo
   if [[ -z "$finished" ]]; then
     if [[ -z "$seen" ]]; then warn "o jogo não viu o pedido em ${secs} s: ele precisa estar na tela (não no menu inicial). Rode vetores-capturar de novo"
     else warn "a captura não terminou em ${secs} s: rode vetores-capturar de novo e continue andando no jogo"; fi
   fi
   echo "captura salva em: $d  ($n imagem(ns) de 2 canais; as imagens ficam só no aparelho, o pacote leva o relatório e os logs)"
-  echo "Depois: feche o jogo, rode vetores-desligar e pacote."
+  echo "Para compartilhar apenas as contagens: vetores-resumo. Depois feche o jogo e rode vetores-desligar."
+  return "$verdict_status"
 }
 
 cmd_vetores_relatorio() {
@@ -589,7 +593,8 @@ cmd_vetores_relatorio() {
   [[ -n "$d" ]] || d="$(ls -td "$WORK"/vetores/*/ 2>/dev/null | head -n 1 || true)"
   d="${d%/}"
   [[ -n "$d" && -d "$d" ]] || fail "nenhuma captura em $WORK/vetores: rode vetores-capturar com o jogo aberto"
-  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || true
+  if [[ "${2:-}" == resumo ]]; then python3 -I "$HERE/dqxi_vetores.py" --resumo "$d"; return; fi
+  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || { cat "$d/relatorio.txt"; return 1; }
   cat "$d/relatorio.txt"
 }
 
@@ -809,6 +814,8 @@ case "${1:-}" in
   varredura-desligar) cmd_scan 0 ;;
   relogio-antigo) cmd_tick antigo ;;
   relogio-perfil) cmd_tick perfil ;;
+  vetores-identidade) env_edit "$MV_KEYS" DM_VK_SGSR2_MVSCAN=2 DM_UE_CVAR_SCAN=2 ;;
+  vetores-resumo) shift; cmd_vetores_relatorio "${1:-}" resumo ;;
   vetores-ligar) cmd_vetores 1 ;;
   vetores-desligar) cmd_vetores 0 ;;
   vetores-capturar) shift; cmd_vetores_capturar "$@" ;;

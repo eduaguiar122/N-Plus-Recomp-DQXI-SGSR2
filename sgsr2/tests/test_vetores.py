@@ -112,7 +112,7 @@ class Vetores(unittest.TestCase):
                 a[i], a[i + 1] = base + 0.01 * 0.499 * 0.5, base
         rc, out = self.run_tool(capture(velocity=77), f32=a)
         self.assertEqual(rc, 0, out)
-        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', out)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS', out)
         self.assertIn('motor: nplus-3.7.6-2026-12-10.5', out)
         self.assertIn('passe 1: c0 R16G16_UNORM 1280x720 imagem 5000000 (início limpa), 42 draws, profundidade D24S8; lido depois por: passe 3 (1280x720)', out)
         self.assertIn('texels escritos 1000 de 921600', out)
@@ -125,7 +125,7 @@ class Vetores(unittest.TestCase):
     def test_read_by_a_dispatch(self):
         rc, out = self.run_tool(capture(velocity=77, reader='dispatch'))
         self.assertEqual(rc, 0, out)
-        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', out)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS', out)
         self.assertIn('lido depois por: passe 3', out)
         self.assertIn('arquivo .f32 não está na pasta', out)
 
@@ -146,7 +146,7 @@ class Vetores(unittest.TestCase):
     def test_empty_target(self):
         rc, out = self.run_tool(capture(velocity=77, nonzero=0))
         self.assertEqual(rc, 0, out)
-        self.assertIn('VEREDITO: ALVO DE VETORES ENCONTRADO, MAS VAZIO NESTA CAPTURA', out)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM VAZIO NO DUMP PAREADO', out)
 
     def test_incomplete(self):
         rc, out = self.run_tool(capture(velocity=None, done=False))
@@ -162,6 +162,30 @@ class Vetores(unittest.TestCase):
         rc, out = self.run_tool(capture(velocity=83, fmt_in_header=False))
         self.assertEqual(rc, 0, out)
         self.assertIn('c0 R16G16_SFLOAT 1280x720', out)
+
+    def test_rejects_unrelated_dump_and_incomplete_positive(self):
+        lines = [line.replace("pass 1 (present 4441)", "pass 4 (present 4441)") for line in capture(77)]
+        rc, report = self.run_tool(lines)
+        self.assertEqual(rc, 0)
+        self.assertIn('VEREDITO: ALVO DE DOIS CANAIS SEM DUMP NATIVO PAREADO', report)
+        rc, report = self.run_tool(capture(77, done=False))
+        self.assertEqual(rc, 1)
+        self.assertIn('CAPTURA INCOMPLETA', report)
+
+    def test_missing_mrt_format_is_inconclusive(self):
+        rc, report = self.run_tool(capture(fmt_in_header=False))
+        self.assertEqual(rc, 1)
+        self.assertIn('CAPTURA INCOMPLETA', report)
+
+    def test_shareable_pair_summary(self):
+        pairs = [f'[MV-ID] pair {i} usable=1 eligible=80/81 unsupported=2/1 overflow=0/0 mesh=30 bindings=20'
+                 for i in (1, 2)]
+        self.run_tool(capture() + pairs)
+        run = subprocess.run([sys.executable, '-I', TOOL, '--resumo', self.d], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0)
+        self.assertIn('malha+UBO 1:1=20', run.stdout)
+        self.assertNotIn('main+', run.stdout)
+        self.assertNotIn('motion blur method', run.stdout)
 
     def test_usage(self):
         r = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True, timeout=60)

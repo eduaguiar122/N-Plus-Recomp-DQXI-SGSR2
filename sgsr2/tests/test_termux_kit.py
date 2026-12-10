@@ -284,6 +284,8 @@ class TermuxKit(unittest.TestCase):
         original = read(env_txt)
         r = self.run_kit('vetores-capturar', ok=False)
         self.assertIn('abra o jogo', r.stderr)
+        self.run_kit('vetores-identidade')
+        self.assertIn('DM_VK_SGSR2_MVSCAN=2', read(env_txt))
         self.run_kit('vetores-ligar')
         t = read(env_txt)
         self.assertIn('DM_VK_SGSR2_MVSCAN=1', t)
@@ -324,7 +326,7 @@ class TermuxKit(unittest.TestCase):
         r = self.run_kit('vetores-capturar', '60')
         self.assertIn('VOLTE AO JOGO AGORA', r.stdout)
         self.assertIn('o jogo viu o pedido', r.stdout)
-        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', r.stdout)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS', r.stdout)
         self.assertTrue(os.path.exists(os.path.join(self.files, 'mv_capturar')))   # the request (the real engine removes it when it sees it)
         vet = os.path.join(self.home, 'dqxi-sgsr2', 'vetores')
         caps = os.listdir(vet)
@@ -337,15 +339,18 @@ class TermuxKit(unittest.TestCase):
         self.assertIn('motion vector census on', cv)
         self.assertNotIn('boot line', cv)
         self.assertIn('arquivo .f32 incompleto', read(os.path.join(d, 'relatorio.txt')))
+        resumo = self.run_kit('vetores-resumo').stdout
+        self.assertNotIn('main+', resumo)
+        self.assertIn('sem par completo', resumo)
         r = self.run_kit('vetores-relatorio')
-        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', r.stdout)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS', r.stdout)
         downloads = os.path.join(self.home, 'storage', 'downloads')
         os.makedirs(downloads)
         self.run_kit('pacote')
         txt = [n for n in os.listdir(downloads) if n.endswith('.txt')][0]
         text = read(os.path.join(downloads, txt))
         self.assertIn('VETORES DE MOVIMENTO ' + caps[0], text)
-        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', text)
+        self.assertIn('VEREDITO: CANDIDATO R16G16_UNORM COM TEXELS ESCRITOS', text)
         zname = [n for n in os.listdir(downloads) if n.endswith('.zip')][0]
         with zipfile.ZipFile(os.path.join(downloads, zname)) as z:
             names = sorted(z.namelist())

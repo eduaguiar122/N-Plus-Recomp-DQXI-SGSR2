@@ -203,7 +203,7 @@ index f900a54..d8c94c4 100644
              uint64_t rec[2] = {o->type == 0 || o->type == 0x10 ? (DM_GAME_RENDER_COND ? 0 : ts) : o->type == NVN_COUNTER_TYPE_SAMPLES_PASSED ? (1u << 20) : 0, ts}; memcpy((void *)(uintptr_t)o->addr, rec, sizeof rec);
          }
 diff --git a/nxnative/dm/android/gfx_vk_exec.c b/nxnative/dm/android/gfx_vk_exec.c
-index eacc165..1f26c76 100644
+index eacc165..06a3ec0 100644
 --- a/nxnative/dm/android/gfx_vk_exec.c
 +++ b/nxnative/dm/android/gfx_vk_exec.c
 @@ -188,6 +188,7 @@ static void cpu_ready_config(void) {
@@ -322,12 +322,28 @@ index eacc165..1f26c76 100644
      if (g_x_tracepass >= 0 && g_sub_pass - 1 == g_x_tracepass) g_tracing = 1;
      uint64_t t0 = tick();
      VkCommandBuffer cb = vk_cmd();
+@@ -3046,6 +3069,7 @@ static void draw(const p_draw *d) {
+     // before prepare_draw, whose driver segment carries it (c0 + 0x644): set after it, each draw's segment had the draw before's. An indirect draw's is in GPU memory: 0
+     g_draw_binst = d->ind ? 0 : (uint32_t)d->base_instance;
+     if (!prepare_draw(prim == 7 ? 4 : prim, prim == 7)) return;
++    sg_mv_draw(0, -1, d->count, d->first, d->instances, d->base_instance, d->prim, d->ind != 0 || d->mdi_cnt != 0);
+     VkCommandBuffer cb = vk_cmd();
+     int g_ok = draw_allowed(); if (g_ok == 2 || (g_tracing && g_x_tracepass >= 0)) trace_draw("draw", d->prim, (uint32_t)d->count, (uint32_t)d->instances, -1);
+     if (g_tracing && g_x_tracepass >= 0 && !d->ind && S.vbuf[0].address) {   // the first vertices stream 0 gives the draw (with the deferred updates), every word as a float
+@@ -3106,6 +3130,7 @@ static void draw_idx(const p_draw_idx *d) {
+     int prim = d->prim;
+     g_draw_binst = d->ind ? 0 : (uint32_t)d->base_instance;   // before prepare_draw (see draw)
+     if (!prepare_draw(prim == 7 ? 4 : prim, 1)) return;
++    sg_mv_draw(d->ibuf, d->itype, d->count, d->base_vertex, d->instances, d->base_instance, d->prim, d->ind != 0 || d->mdi_cnt != 0);
+     VkCommandBuffer cb = vk_cmd();
+     int g_ok = draw_allowed(); if (g_ok == 2 || (g_tracing && g_x_tracepass >= 0)) trace_draw("indexed draw", d->prim, (uint32_t)d->count, (uint32_t)d->instances, d->itype);
+     if (d->ind && g_tracing && g_x_tracepass >= 0) { uint32_t w[5]; vk_ubd_read(d->ind, 20, (uint8_t *)w);   // the arguments as the CPU sees them now (a GPU writer's last merged copy)
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..59bf048
+index 0000000..ef1e0c0
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,698 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -346,7 +362,7 @@ index 0000000..59bf048
 +// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
 +// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
 +// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
-+#define SG_HOOK_REV "nplus-3.7.6-2026-12-10.5"
++#define SG_HOOK_REV "nplus-3.7.6-2026-12-10.6"
 +#include "gfx_vk_sgsr2.h"
 +#include "gfx_vk_sgsr2_frame.h"
 +#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
@@ -925,8 +941,84 @@ index 0000000..59bf048
 +// every submission over 3 presents is logged as DM_VK_LIST_AT logs it, each attachment with its VkFormat, and each pass with a two-channel 16-bit colour target
 +// leaves that target and its depth in DM_ROOT/pass_NN.ppm + .f32 (DM_VK_PASSDUMP with DM_VK_PASSDUMP_RG and DM_VK_PASSDUMP_FRAMES=2). Log lines start with [MV].
 +static struct { int on, dumping, n; uint64_t checked, at, until; } g_mv = {-1, 0, 0, 0, 0, 0};
++// Read-only census of prepared draws. Only the aggregate leaves the replay thread.
++enum { MV_DRAW_CAP = 1024 };
++typedef struct {
++    uint64_t mesh[MV_DRAW_CAP], bindings[MV_DRAW_CAP];
++    unsigned n, unsupported, overflow;
++} mv_sample_t;
++static mv_sample_t g_mv_sample[3];
++
++static uint64_t mv_mix(uint64_t h, uint64_t x) {
++    return (h ^ x) * UINT64_C(1099511628211);
++}
++static void sg_mv_draw(uint64_t ib, int itype, int count, int first, int instances,
++                       int base_instance, int prim, int indirect) {
++    if (g_mv.on != 2 || !g_mv.until || g_tex_frame < g_mv.at || g_tex_frame >= g_mv.until) return;
++    if (S.ncol != 6 || S.cfmt[0] != VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
++        S.cfmt[1] != VK_FORMAT_A2B10G10R10_UNORM_PACK32 || S.dfmt != VK_FORMAT_D24_UNORM_S8_UINT) return;
++    for (int i = 2; i < 6; ++i) if (S.cfmt[i] != VK_FORMAT_B8G8R8A8_UNORM) return;
++    mv_sample_t *s = &g_mv_sample[g_tex_frame - g_mv.at];
++    if (indirect || instances > 1 || !S.sh[0] || count <= 0 || (itype >= 0 && !ib)) { s->unsupported++; return; }
++    if (s->n == MV_DRAW_CAP) { s->overflow++; return; }
++    uint64_t mesh = mv_mix(UINT64_C(14695981039346656037), S.sh[0]->key);
++    mesh = mv_mix(mesh, S.sh[1] ? S.sh[1]->key : 0);
++    mesh = mv_mix(mesh, ib); mesh = mv_mix(mesh, (uint32_t)itype);
++    mesh = mv_mix(mesh, (uint32_t)count); mesh = mv_mix(mesh, (uint32_t)first);
++    mesh = mv_mix(mesh, (uint32_t)base_instance); mesh = mv_mix(mesh, (uint32_t)prim);
++    unsigned streams = 0;
++    for (int loc = 0; loc < 16; ++loc) {
++        if (!(S.sh[0]->local[0] & (1u << loc))) continue;
++        va_st a; memcpy(&a, &S.vattr[loc], sizeof a);
++        if (!a.fmt || !S.vbuf[a.stream].address) { s->unsupported++; return; }
++        mesh = mv_mix(mesh, S.vattr[loc]);
++        streams |= 1u << a.stream;
++    }
++    if (!streams) { s->unsupported++; return; }
++    for (int i = 0; i < 16; ++i) if (streams & (1u << i)) {
++        mesh = mv_mix(mesh, S.vbuf[i].address); mesh = mv_mix(mesh, S.vbuf[i].size);
++        mesh = mv_mix(mesh, S.vstream[i].stride); mesh = mv_mix(mesh, S.vstream[i].divisor);
++    }
++    uint64_t bindings = mesh;
++    for (int i = 0; i < 16; ++i) {
++        bindings = mv_mix(bindings, S.ubo[0][i].addr);
++        bindings = mv_mix(bindings, S.ubo[0][i].size);
++    }
++    s->mesh[s->n] = mesh; s->bindings[s->n++] = bindings;
++}
++
++static int mv_order(const void *a, const void *b) {
++    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
++    return (x > y) - (x < y);
++}
++// Count only one-to-one keys, independently of replay order.
++static unsigned mv_pairs(uint64_t *a, unsigned na, uint64_t *b, unsigned nb) {
++    qsort(a, na, sizeof *a, mv_order); qsort(b, nb, sizeof *b, mv_order);
++    unsigned i = 0, j = 0, pairs = 0;
++    while (i < na && j < nb) {
++        if (a[i] < b[j]) { ++i; continue; }
++        if (b[j] < a[i]) { ++j; continue; }
++        uint64_t key = a[i];
++        unsigned ai = i, bj = j;
++        while (i < na && a[i] == key) ++i;
++        while (j < nb && b[j] == key) ++j;
++        if (i == ai + 1 && j == bj + 1) ++pairs;
++    }
++    return pairs;
++}
++static void sg_mv_summary(void) {
++    for (unsigned i = 1; i < 3; ++i) {
++        mv_sample_t *a = &g_mv_sample[i-1], *b = &g_mv_sample[i];
++        int usable = a->n && b->n && !a->overflow && !b->overflow;
++        unsigned mesh = usable ? mv_pairs(a->mesh, a->n, b->mesh, b->n) : 0;
++        unsigned bindings = usable ? mv_pairs(a->bindings, a->n, b->bindings, b->n) : 0;
++        VKLOG("[MV-ID] pair %u usable=%d eligible=%u/%u unsupported=%u/%u overflow=%u/%u mesh=%u bindings=%u",
++              i, usable, a->n, b->n, a->unsupported, b->unsupported, a->overflow, b->overflow, mesh, bindings);
++    }
++}
++
 +static void sg_mv_poll(void) {
-+    if (g_mv.on < 0) { const char *e = getenv("DM_VK_SGSR2_MVSCAN"); g_mv.on = e && !strcmp(e, "1");
++    if (g_mv.on < 0) { const char *e = getenv("DM_VK_SGSR2_MVSCAN"); g_mv.on = e && !strcmp(e, "2") ? 2 : (e && !strcmp(e, "1"));
 +        if (g_mv.on) VKLOG("[MV] motion vector census on (hook " SG_HOOK_REV "): waiting for mv_capturar in DM_ROOT"); }
 +    if (!g_mv.on) return;
 +    if (!g_mv.at && !g_mv.dumping && g_tex_frame >= g_mv.checked + 30) {
@@ -938,12 +1030,13 @@ index 0000000..59bf048
 +        }
 +    }
 +    if (g_mv.at && !g_mv.until && g_tex_frame >= g_mv.at) {
-+        g_mv.until = g_tex_frame + 3; g_mv.n++; g_mv.dumping = 1;
++        if (g_mv.on == 2) memset(g_mv_sample, 0, sizeof g_mv_sample);
++        g_mv.at = g_tex_frame; g_mv.until = g_mv.at + 3; g_mv.n++; g_mv.dumping = 1;
 +        setenv("DM_VK_PASSDUMP_RG", "1", 1); setenv("DM_VK_PASSDUMP_FRAMES", "2", 1); setenv("DM_VK_PASSDUMP", "1", 1);
 +        VKLOG("[MV] capture %d: pass lists of presents %llu..%llu, two-channel 16-bit colour targets dumped", g_mv.n, (unsigned long long)g_tex_frame, (unsigned long long)(g_mv.until - 1));
 +    }
 +    if (g_mv.until && g_tex_frame < g_mv.until) { g_x_tracepass = -2; g_x_listpasses = 1; g_lst_nrd = 0; VKLOG("--- submission at present %llu", (unsigned long long)g_tex_frame); }
-+    else if (g_mv.until) { g_mv.at = g_mv.until = 0; VKLOG("[MV] capture %d: pass lists done", g_mv.n); }
++    else if (g_mv.until) { if (g_mv.on == 2) sg_mv_summary(); g_mv.at = g_mv.until = 0; VKLOG("[MV] capture %d: pass lists done", g_mv.n); }
 +    if (g_mv.dumping && !g_mv.until) {
 +        if (g_pd_state == 1 && !g_npd) { g_pd_state = 0; VKLOG("[MV] capture %d: no pass had a two-channel 16-bit colour target", g_mv.n); }
 +        if (g_pd_state == 0) { unsetenv("DM_VK_PASSDUMP_RG"); unsetenv("DM_VK_PASSDUMP_FRAMES"); g_mv.dumping = 0; VKLOG("[MV] capture %d: done", g_mv.n); }
