@@ -44,4 +44,6 @@ Resultado do censo dos vetores (10/12): **o jogo não grava vetores de movimento
 Auditoria profunda pedida ao Codex (tudo o que falta, cruzando com as versões posteriores da UE): [PROMPT-CODEX-VETORES-SGSR2.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX-VETORES-SGSR2.md).
 Teste feito, motor `.5`, vetores de movimento do jogo:
 [TESTE-VETORES.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-VETORES.md).
+Captura Vulkan no próprio celular (GFXReconstruct, sem PC):
+[CAPTURA-GFXR.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/CAPTURA-GFXR.md).
 Rodadas de desempenho do `.4`, adiadas: [TESTE-MOTOR-4.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-MOTOR-4.md).

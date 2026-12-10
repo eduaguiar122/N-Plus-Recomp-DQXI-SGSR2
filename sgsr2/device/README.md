@@ -71,6 +71,9 @@ O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vez
 | `restaurar-env [ultimo]` | Volta o `env.txt` ao original | **sim** (`env.txt`) |
 | `vetores-ligar` / `vetores-desligar` | Censo dos vetores de movimento e varredura larga das variáveis de console no `env.txt`, com backup (jogo fechado) | **sim** (`env.txt`) |
 | `vetores-capturar [segundos]`, `vetores-relatorio [pasta]` | Com o jogo aberto: cria `mv_capturar` na pasta do jogo (o motor apaga ao ver), copia o trecho do log e as imagens de 2 canais para `~/dqxi-sgsr2/vetores/<data>` e dá o veredito | só o arquivo de pedido |
+| `gfxr-instalar [zip]` | Tira o `tools/replay-debug.apk` do zip Android oficial do GFXReconstruct (Downloads), confere o pacote `com.lunarg.gfxreconstruct.replay` e a camada arm64, pede confirmação, `adb install -g -t -r` | **sim** (um app separado; o jogo não muda) |
+| `gfxr-ligar` / `gfxr-desligar` | Com o jogo fechado: guarda as 4 configurações `gpu_debug` do Android (com hash), liga a camada só para o jogo / devolve os valores de antes e limpa as propriedades `debug.gfxrecon.*` | **sim** (configurações de depuração da GPU) |
+| `gfxr-capturar [segundos]` | Com o jogo aberto: puxa o gatilho (2 quadros) e espera o `.gfxr` parar de crescer; a captura fica na pasta do jogo | só as propriedades `debug.gfxrecon.*` |
 | `log`, `bench` | Logs do jogo e medição | não |
 | `pacote` | Junta todos os logs e medições em `Downloads/dqxi-logs-<data>.txt` (relatório para mandar) e `.zip` (arquivos completos) | não (só escreve em Downloads) |
 

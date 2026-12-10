@@ -1,4 +1,4 @@
-"""dqxi_sgsr2.sh end to end against a fake adb (no device): bench, varredura-ligar/desligar, relogio-antigo/perfil, restaurar-env, vetores-*.
+"""dqxi_sgsr2.sh end to end against a fake adb (no device): bench, varredura-ligar/desligar, relogio-antigo/perfil, restaurar-env, vetores-*, gfxr-*.
 
 The fake adb runs each "adb shell" command with bash on a local folder that stands for /sdcard and /sys, with small stand-ins for
 pidof and dumpsys; "sleep" is replaced so a 30 s round takes no time, and its first call appends the round's log lines (in the
@@ -43,7 +43,17 @@ if a[0] == 'pull':
 if a[0] == 'push': shutil.copy(a[1], rw(a[2])); sys.exit(0)
 if a[0] == 'uninstall': open(F + '/UNINSTALLED', 'w').close(); sys.exit(0)
 if a[0] == 'logcat':
-    print('12-09 20:00:00.000  4242  4250 I dmhost  : [vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)'); sys.exit(0)
+    print('12-09 20:00:00.000  4242  4250 I dmhost  : [vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)')
+    if os.path.exists(F + '/gfxr_layer'): print('12-10 12:00:00.000  4242  4250 I gfxrecon: Initializing GFXReconstruct capture layer')
+    sys.exit(0)
+if a[0] == 'install' and a[1:4] == ['-g', '-t', '-r'] and len(a) == 5:   # only for the GFXReconstruct app, never for the game
+    import zipfile
+    spec = importlib.util.spec_from_file_location('ax', os.environ['FAKE_DEVICE_DIR'] + '/axml_edit.py')
+    ax = importlib.util.module_from_spec(spec); spec.loader.exec_module(ax)
+    if ax.summary(zipfile.ZipFile(a[4]).read('AndroidManifest.xml'))['package'] != 'com.lunarg.gfxreconstruct.replay':
+        print('Failure [the kit must use install -g -t -r only for the GFXReconstruct app]'); sys.exit(1)
+    open(F + '/gfxr_installed', 'w').close()
+    print('Performing Streamed Install'); print('Success'); sys.exit(0)
 if a[0] == 'install':
     if a[1:2] != ['-r'] or len(a) != 3:
         print('Failure [the kit must use install -r APK only]'); sys.exit(1)
@@ -65,8 +75,9 @@ if a[0] == 'install':
 sys.exit(1)
 '''
 DEV_PY = r'''#!/usr/bin/env python3
-# stand-ins for the phone's pm, dumpsys, run-as, getprop and ps (the installed APK is FAKE_ROOT/data/app/pkg/base.apk)
-import importlib.util, os, subprocess, sys, zipfile
+# stand-ins for the phone's pm, dumpsys, run-as, getprop, ps, settings and setprop (the installed APK is FAKE_ROOT/data/app/pkg/base.apk;
+# the global settings and the system properties are FAKE_ROOT/settings.json and props.json)
+import importlib.util, json, os, subprocess, sys, zipfile
 F = os.environ['FAKE_ROOT']
 PKG = 'org.nx2a.dragonquestxide.mobile.test'
 me = os.path.basename(sys.argv[0]); a = sys.argv[1:]
@@ -77,6 +88,8 @@ def summary():
     return ax.summary(zipfile.ZipFile(inst).read('AndroidManifest.xml'))
 if me == 'pm':
     if a[:2] == ['path', PKG] and os.path.exists(inst): print('package:/data/app/pkg/base.apk'); sys.exit(0)
+    if a[:2] == ['path', 'com.lunarg.gfxreconstruct.replay'] and os.path.exists(F + '/gfxr_installed'):
+        print('package:/data/app/gfxr/base.apk'); sys.exit(0)
     if a[:2] == ['list', 'packages']: print('package:com.android.settings'); print('package:' + PKG); sys.exit(0)
     sys.exit(1)
 if me == 'dumpsys':
@@ -106,6 +119,23 @@ if me == 'getprop':
     print(v.get(a[0], '') if a else ''); sys.exit(0)
 if me == 'ps':
     if os.path.exists(F + '/game_open'): print(PKG)
+    sys.exit(0)
+def store(name):
+    p = F + '/' + name
+    return p, (json.load(open(p)) if os.path.exists(p) else {})
+if me == 'settings' and a[1:2] == ['global']:
+    p, d = store('settings.json')
+    if a[0] == 'get': print(d.get(a[2], 'null')); sys.exit(0)
+    if a[0] == 'put': d[a[2]] = a[3]
+    elif a[0] == 'delete': print('Deleted %d rows' % (d.pop(a[2], None) is not None))
+    else: sys.exit(1)
+    json.dump(d, open(p, 'w')); sys.exit(0)
+if me == 'setprop' and len(a) == 2:
+    p, d = store('props.json')
+    d[a[0]] = a[1]; json.dump(d, open(p, 'w'))
+    # the capture layer, when it loaded in the running game: the trigger writes <capture_file>_<time>.gfxr
+    if a == ['debug.gfxrecon.capture_android_trigger', 'true'] and os.path.exists(F + '/gfxr_layer') and os.path.exists(F + '/game_open'):
+        with open(os.path.splitext(d['debug.gfxrecon.capture_file'])[0] + '_20261210T120000.gfxr', 'wb') as f: f.write(b'\0' * (2 << 20))
     sys.exit(0)
 sys.exit(1)
 '''
@@ -156,7 +186,7 @@ class TermuxKit(unittest.TestCase):
         devbin = os.path.join(self.root, 'devbin')
         os.makedirs(devbin)
         write_exec(os.path.join(devbin, 'pidof'), PIDOF)
-        for name in ('pm', 'dumpsys', 'run-as', 'getprop', 'ps'):
+        for name in ('pm', 'dumpsys', 'run-as', 'getprop', 'ps', 'settings', 'setprop'):
             write_exec(os.path.join(devbin, name), DEV_PY)
         self.bin = os.path.join(self.tmp, 'bin')
         os.makedirs(self.bin)
@@ -322,6 +352,95 @@ class TermuxKit(unittest.TestCase):
         os.unlink(os.path.join(self.root, 'game_open'))
         self.run_kit('vetores-desligar')
         self.assertEqual(read(env_txt), original)
+
+    def gfxr_zip(self, folder, package='com.lunarg.gfxreconstruct.replay'):
+        # the shape of LunarG's Android release: <top>/tools/replay-debug.apk, which carries the layer for arm64
+        apk = os.path.join(self.tmp, 'replay-debug.apk')
+        with zipfile.ZipFile(apk, 'w') as z:
+            z.writestr('AndroidManifest.xml', fx.manifest(fx.tree(fx.app_attrs(True), package=package, version_code=1, version_name='1.0')))
+            z.writestr('lib/arm64-v8a/libVkLayer_gfxreconstruct.so', b'\x7fELF layer')
+        path = os.path.join(folder, 'gfxreconstruct-vulkan-sdk-1.4.363.0-android.zip')
+        with zipfile.ZipFile(path, 'w') as z:
+            z.write(apk, 'gfxreconstruct-vulkan-sdk-1.4.363.0/tools/replay-debug.apk')
+            z.writestr('gfxreconstruct-vulkan-sdk-1.4.363.0/USAGE_android.md', 'usage')
+        return path
+
+    def test_gfxr_cycle(self):
+        # GFXReconstruct: the official app installed only after the checks and the typed confirmation; the 4 gpu_debug global settings
+        # saved (with a hash) before they change, and only with the game closed; the trigger and the capture left on the phone; the
+        # settings back to what they were and the properties cleared; a backup that does not match its hash is refused
+        settings, props = os.path.join(self.root, 'settings.json'), os.path.join(self.root, 'props.json')
+        with open(settings, 'w') as f:
+            json.dump({'enable_gpu_debug_layers': '0'}, f)
+        adb_log = lambda: read(os.path.join(self.root, 'adb.log'))
+        yes = {'DQXI_CONFIRMAR': 'sim'}
+        r = self.run_kit('gfxr-instalar', ok=False)
+        self.assertIn('baixe pelo navegador', r.stderr)
+        downloads = os.path.join(self.home, 'storage', 'downloads')
+        os.makedirs(downloads)
+        bad = self.gfxr_zip(downloads, package='com.example.other')
+        r = self.run_kit('gfxr-instalar', ok=False, extra_env=yes)
+        self.assertIn('nada foi instalado', r.stderr)
+        os.unlink(bad)
+        self.gfxr_zip(downloads)
+        r = self.run_kit('gfxr-instalar', ok=False)   # nothing typed
+        self.assertIn('cancelado', r.stderr)
+        self.assertNotIn(' install ', adb_log())
+        r = self.run_kit('gfxr-instalar', extra_env=yes)
+        self.assertIn('com.lunarg.gfxreconstruct.replay', r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(self.root, 'gfxr_installed')))
+        self.assertEqual([l for l in adb_log().splitlines() if ' install ' in l][0].split()[2:6], ['install', '-g', '-t', '-r'])
+
+        r = self.run_kit('gfxr-capturar', ok=False)
+        self.assertIn('abra o jogo', r.stderr)
+        open(os.path.join(self.root, 'game_open'), 'w').close()
+        r = self.run_kit('gfxr-capturar', ok=False)
+        self.assertIn('rode antes  gfxr-ligar', r.stderr)
+        r = self.run_kit('gfxr-ligar', ok=False)
+        self.assertIn('o jogo está aberto', r.stderr)
+        self.assertEqual(json.loads(read(settings)), {'enable_gpu_debug_layers': '0'})
+        os.unlink(os.path.join(self.root, 'game_open'))
+        self.run_kit('gfxr-ligar')
+        self.assertEqual(json.loads(read(settings)), {'enable_gpu_debug_layers': '1', 'gpu_debug_app': PKG,
+                                                     'gpu_debug_layers': 'VK_LAYER_LUNARG_gfxreconstruct',
+                                                     'gpu_debug_layer_app': 'com.lunarg.gfxreconstruct.replay'})
+        p = json.loads(read(props))
+        self.assertEqual(p['debug.gfxrecon.capture_file'], self.files + '/captura.gfxr')
+        self.assertEqual(p['debug.gfxrecon.capture_android_trigger'], 'false')
+        self.assertEqual(p['debug.gfxrecon.capture_trigger_frames'], '2')
+        backup = os.path.join(self.home, 'dqxi-sgsr2', 'backup')
+        self.assertEqual(read(os.path.join(backup, 'gpu-settings-original.txt')),
+                         'enable_gpu_debug_layers=0\ngpu_debug_app=null\ngpu_debug_layers=null\ngpu_debug_layer_app=null\n')
+        self.run_kit('gfxr-ligar')   # again: the original backup is the state before the first change, kept as it was
+        self.assertIn('enable_gpu_debug_layers=0', read(os.path.join(backup, 'gpu-settings-original.txt')))
+        self.assertEqual(len([n for n in os.listdir(backup) if n.startswith('gpu-settings-2')]), 4)   # 2 backups + 2 hashes
+
+        open(os.path.join(self.root, 'game_open'), 'w').close()
+        r = self.run_kit('gfxr-capturar', '60', ok=False)   # the layer did not load in the game: said, never silent
+        self.assertIn('não mostra a camada', r.stderr)
+        self.assertIn('nenhuma captura saiu', r.stderr)
+        self.assertEqual(json.loads(read(props))['debug.gfxrecon.capture_android_trigger'], 'false')
+        open(os.path.join(self.root, 'gfxr_layer'), 'w').close()
+        r = self.run_kit('gfxr-capturar', '60')
+        self.assertNotIn('não mostra a camada', r.stderr)
+        self.assertIn('VOLTE AO JOGO AGORA', r.stdout)
+        self.assertIn('captura_20261210T120000.gfxr  (2 MiB)', r.stdout)
+        self.assertIn('fica no celular', r.stdout)
+        self.assertEqual(json.loads(read(props))['debug.gfxrecon.capture_android_trigger'], 'false')
+        self.assertEqual([n for _, _, fs in os.walk(self.home) for n in fs if n.endswith('.gfxr')], [])   # never copied off the phone
+
+        self.run_kit('gfxr-desligar', ok=False)   # never while the game runs
+        os.unlink(os.path.join(self.root, 'game_open'))
+        r = self.run_kit('gfxr-desligar')
+        self.assertIn('de volta ao que eram antes', r.stdout)
+        self.assertEqual(json.loads(read(settings)), {'enable_gpu_debug_layers': '0'})
+        self.assertTrue(all(v == '' for v in json.loads(read(props)).values()))
+
+        self.run_kit('gfxr-ligar')
+        with open(os.path.join(backup, 'gpu-settings-original.txt'), 'a') as f:
+            f.write('gpu_debug_app=x\n')
+        r = self.run_kit('gfxr-desligar', ok=False)
+        self.assertIn('não confere', r.stderr)
 
     def test_pacote_bundles_only_the_logs(self):
         # what the owner asked for: every test log in one file in Downloads to send; the key, saves, APKs, adb address and logcat stay out

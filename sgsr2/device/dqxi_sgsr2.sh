@@ -44,6 +44,9 @@
 #   vetores-capturar [segundos]    com o jogo ABERTO no mapa: pede a captura, você volta ao jogo e anda; depois copia o trecho do log
 #                                  e as imagens de 2 canais para ~/dqxi-sgsr2/vetores/<data> e diz se o jogo gera vetores (padrão 240 s)
 #   vetores-relatorio [pasta]      refaz o relatório da última captura (ou da pasta dada)
+#   gfxr-instalar [zip]            instala o app oficial do GFXReconstruct (traz a camada de captura Vulkan) do .zip Android baixado
+#   gfxr-ligar | gfxr-desligar     liga a camada só para o jogo (guarda antes as 4 configurações gpu_debug do Android) / devolve tudo
+#   gfxr-capturar [segundos]       com o jogo ABERTO: captura 2 quadros num .gfxr na pasta do jogo (fica no celular)
 #
 # Variáveis: DQXI_PKG (padrão org.nx2a.dragonquestxide.mobile.test), DQXI_MODEL (SM_S928B), DQXI_SGSR2_DIR (~/dqxi-sgsr2),
 #            DQXI_CONFIRMAR=sim (pula a pergunta antes de instalar), DQXI_ALLOW_UNKNOWN_SOURCE=1 (aceita em preparar um motor original
@@ -589,6 +592,100 @@ cmd_vetores_relatorio() {
   cat "$d/relatorio.txt"
 }
 
+# GFXReconstruct (LunarG, MIT): captura das chamadas Vulkan do jogo no próprio celular. A camada vem dentro do app de replay oficial;
+# o Android só a carrega num app debuggable, pelas 4 chaves "gpu_debug" das configurações globais (guardadas antes e restauradas depois)
+GFXR_APP='com.lunarg.gfxreconstruct.replay'
+GFXR_LAYER='VK_LAYER_LUNARG_gfxreconstruct'
+GFXR_KEYS='enable_gpu_debug_layers gpu_debug_app gpu_debug_layers gpu_debug_layer_app'
+GFXR_PROPS='debug.gfxrecon.capture_file debug.gfxrecon.capture_android_trigger debug.gfxrecon.capture_trigger_frames debug.gfxrecon.capture_file_timestamp'
+
+cmd_gfxr_instalar() {   # tira tools/replay-debug.apk do .zip Android oficial (Downloads), confere o pacote e a camada arm64, instala com confirmação
+  local zip="${1:-}"
+  [[ -n "$zip" ]] || zip="$(ls -t "$HOME"/storage/downloads/gfxreconstruct-*-android.zip "$HOME"/storage/shared/Download/gfxreconstruct-*-android.zip 2>/dev/null | head -n 1 || true)"
+  [[ -n "$zip" && -f "$zip" ]] || fail "baixe pelo navegador o gfxreconstruct-<versão>-android.zip (https://github.com/LunarG/gfxreconstruct/releases) e rode de novo"
+  pick_device
+  local d="$WORK/gfxr"; mkdir -p "$d"
+  python3 -I - "$zip" "$d/replay-debug.apk" "$HERE/axml_edit.py" "$GFXR_APP" <<'PY' || fail "o .zip não é o pacote Android do GFXReconstruct esperado: nada foi instalado"
+import importlib.util, shutil, sys, zipfile
+names = [n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.endswith('/tools/replay-debug.apk')]
+if len(names) != 1:
+    sys.exit('sem tools/replay-debug.apk')
+with zipfile.ZipFile(sys.argv[1]).open(names[0]) as src, open(sys.argv[2], 'wb') as dst:
+    shutil.copyfileobj(src, dst)
+spec = importlib.util.spec_from_file_location('ax', sys.argv[3]); ax = importlib.util.module_from_spec(spec); spec.loader.exec_module(ax)
+apk = zipfile.ZipFile(sys.argv[2])
+if ax.summary(apk.read('AndroidManifest.xml'))['package'] != sys.argv[4] or 'lib/arm64-v8a/libVkLayer_gfxreconstruct.so' not in apk.namelist():
+    sys.exit('pacote ou camada inesperados')
+PY
+  echo "app do GFXReconstruct: $(basename "$zip") → $d/replay-debug.apk"
+  echo "  sha256 $(sha256sum "$d/replay-debug.apk" | cut -d' ' -f1); pacote $GFXR_APP (um app separado: não mexe no jogo)"
+  confirm gfxr
+  local out; out="$(adb -s "$SERIAL" install -g -t -r "$d/replay-debug.apk" 2>&1 | tr -d '\r')"; echo "$out"
+  grep -q '^Success' <<< "$out" || fail "a instalação do app do GFXReconstruct falhou (veja acima); o jogo não foi tocado"
+  echo "instalado. Próximo: feche o jogo e rode  gfxr-ligar"
+}
+
+cmd_gfxr_ligar() {   # guarda as 4 chaves gpu_debug (backup com hash), liga a camada só para o jogo e deixa a captura esperando o gatilho
+  pick_device; game_closed
+  [[ -n "$(sh_dev "pm path $GFXR_APP 2>/dev/null || true")" ]] || fail "instale antes o app do GFXReconstruct:  gfxr-instalar"
+  mkdir -p "$WORK/backup"
+  local s k b; s="$(stamp)"; b="$WORK/backup/gpu-settings-$s.txt"
+  for k in $GFXR_KEYS; do printf '%s=%s\n' "$k" "$(sh_dev "settings get global $k")"; done > "$b"
+  (cd "$WORK/backup" && sha256sum "gpu-settings-$s.txt" > "gpu-settings-$s.txt.sha256")
+  if [[ ! -f "$WORK/backup/gpu-settings-original.txt" ]]; then   # o estado de antes da primeira mudança deste kit
+    cp "$b" "$WORK/backup/gpu-settings-original.txt"; (cd "$WORK/backup" && sha256sum gpu-settings-original.txt > gpu-settings-original.txt.sha256)
+  fi
+  sh_dev "settings put global enable_gpu_debug_layers 1; settings put global gpu_debug_app $PKG; settings put global gpu_debug_layers $GFXR_LAYER; settings put global gpu_debug_layer_app $GFXR_APP"
+  sh_dev "setprop debug.gfxrecon.capture_file '$REMOTE/captura.gfxr'; setprop debug.gfxrecon.capture_android_trigger false; setprop debug.gfxrecon.capture_trigger_frames 2; setprop debug.gfxrecon.capture_file_timestamp true"
+  [[ "$(sh_dev "settings get global gpu_debug_app")" == "$PKG" && "$(sh_dev "settings get global gpu_debug_layers")" == "$GFXR_LAYER" ]] || fail "o Android não guardou as configurações; rode  gfxr-desligar"
+  echo "camada de captura ligada só para o jogo (backup: $b)."
+  echo "Agora: abra o jogo, carregue o save, vá a um lugar com gente andando e rode:  gfxr-capturar"
+}
+
+cmd_gfxr_capturar() {   # puxa o gatilho (2 quadros), espera o arquivo parar de crescer; a captura fica no celular
+  local secs="${1:-300}"
+  [[ "$secs" =~ ^[0-9]+$ ]] && (( secs >= 60 && secs <= 1800 )) || fail "uso: gfxr-capturar [segundos]  (de 60 a 1800)"
+  pick_device
+  local pid; pid="$(sh_dev "pidof $PKG 2>/dev/null || true" | awk '{print $1}')"
+  [[ -n "$pid" ]] || fail "abra o jogo e carregue o save antes de capturar"
+  [[ "$(sh_dev "settings get global gpu_debug_app")" == "$PKG" ]] || fail "rode antes  gfxr-ligar  (com o jogo fechado) e abra o jogo de novo"
+  if [[ -z "$(adb -s "$SERIAL" logcat -d --pid="$pid" 2>/dev/null | tr -d '\r' | grep -m1 'Initializing GFXReconstruct capture layer' || true)" ]]; then
+    warn "o Android não mostra a camada do GFXReconstruct carregada no jogo: a captura pode não sair (o N+ pode carregar o driver de um jeito que pula as camadas). Tentando mesmo assim"
+  fi
+  local before; before="$(sh_dev "ls '$REMOTE' 2>/dev/null | grep -E '^captura.*\\.gfxr\$' || true")"
+  sh_dev "setprop debug.gfxrecon.capture_android_trigger true"
+  echo "gatilho puxado. VOLTE AO JOGO AGORA e ande com o personagem por uns 20 s (a captura pega 2 quadros e pode travar o jogo alguns segundos)."
+  local t=0 f='' size='' last='' same=0
+  while (( t < secs )); do
+    sleep 5; t=$(( t + 5 ))
+    f="$(sh_dev "ls '$REMOTE' 2>/dev/null | grep -E '^captura.*\\.gfxr\$' || true" | grep -vxF -f <(printf '%s\n' "$before") | tail -n 1 || true)"
+    [[ -n "$f" ]] || continue
+    size="$(sh_dev "stat -c %s '$REMOTE/$f' 2>/dev/null || echo 0" | tr -dc 0-9)"
+    if [[ -n "$size" && "$size" != 0 && "$size" == "$last" ]]; then same=$(( same + 1 )); else same=0; fi
+    last="$size"; (( same >= 2 )) && break
+  done
+  sh_dev "setprop debug.gfxrecon.capture_android_trigger false"
+  [[ -n "$f" ]] || fail "nenhuma captura saiu em ${secs} s (a camada não carregou ou o jogo não voltou à tela). Rode  gfxr-desligar  com o jogo fechado"
+  echo "captura: $REMOTE/$f  ($(( ${size:-0} / 1048576 )) MiB). Ela tem texturas e shaders do jogo: fica no celular, nunca em lugar público."
+  echo "Depois: feche o jogo e rode  gfxr-desligar"
+}
+
+cmd_gfxr_desligar() {   # devolve as 4 chaves gpu_debug ao estado de antes (do backup original, conferido pelo hash) e limpa as propriedades
+  pick_device; game_closed
+  local b="$WORK/backup/gpu-settings-original.txt" k v
+  [[ -f "$b" ]] || fail "nenhum backup das configurações em $WORK/backup (o gfxr-ligar nunca rodou neste celular?)"
+  (cd "$WORK/backup" && sha256sum -c gpu-settings-original.txt.sha256 >/dev/null) || fail "o backup $b não confere com o hash salvo"
+  while IFS='=' read -r k v; do
+    [[ " $GFXR_KEYS " == *" $k "* ]] || continue
+    [[ "$v" =~ ^[A-Za-z0-9._:-]*$ ]] || fail "valor inesperado no backup para $k"
+    if [[ -z "$v" || "$v" == null ]]; then sh_dev "settings delete global $k" >/dev/null; else sh_dev "settings put global $k '$v'"; fi
+    [[ "$(sh_dev "settings get global $k")" == "${v:-null}" ]] || fail "$k não voltou ao valor de antes ($v)"
+  done < "$b"
+  for k in $GFXR_PROPS; do sh_dev "setprop $k ''"; done
+  echo "configurações de depuração da GPU de volta ao que eram antes; captura desligada."
+  echo "O app do GFXReconstruct pode ficar (não faz nada sozinho) ou ser desinstalado pelas configurações do Android, como qualquer app."
+}
+
 cmd_restaurar_env() {
   pick_device; game_closed
   local b="${1:-}"
@@ -696,5 +793,9 @@ case "${1:-}" in
   vetores-desligar) cmd_vetores 0 ;;
   vetores-capturar) shift; cmd_vetores_capturar "$@" ;;
   vetores-relatorio) shift; cmd_vetores_relatorio "$@" ;;
+  gfxr-instalar) shift; cmd_gfxr_instalar "$@" ;;
+  gfxr-ligar) cmd_gfxr_ligar ;;
+  gfxr-capturar) shift; cmd_gfxr_capturar "$@" ;;
+  gfxr-desligar) cmd_gfxr_desligar ;;
   *) sed -n '2,/^$/ { /^$/q; /^#/p; }' "$0"; exit 1 ;;
 esac

@@ -174,7 +174,7 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
 | Saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE (`backup-dados`) |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
-| GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |
+| GFXReconstruct | Comandos `gfxr-instalar/ligar/capturar/desligar` no kit, com backup e restauração das configurações `gpu_debug_*`. Conferidos no celular simulado (`test_gfxr_cycle`) e com o zip oficial `vulkan-sdk-1.4.363.0` (pacote e camada arm64). Não executados no aparelho; a carga da camada pelo N+ não foi testada | PENDENTE |
 
 
 ## Auditoria de 10/12
