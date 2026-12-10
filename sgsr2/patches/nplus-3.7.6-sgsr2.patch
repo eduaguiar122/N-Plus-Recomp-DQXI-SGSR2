@@ -234,10 +234,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..56324ac
+index 0000000..613459e
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,542 @@
+@@ -0,0 +1,577 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -387,15 +387,36 @@ index 0000000..56324ac
 +static inline void sg_live(void) {
 +    if (__builtin_expect(atomic_load_explicit(&g_sg_gen, memory_order_relaxed) != g_sg_gen_seen, 0)) g_sg.read = 0;
 +}
-+// The graphics menu's status line (graphics_android.c): 0 off, 1 upscaling, 2 on and waiting for a frame it can take, -1 cannot run here
++// Only the replay reads g_sg and g_tex_frame. The menu copies the published state under a short lock.
++typedef struct { int state; uint32_t rw, rh, dw, dh; uint64_t skips; } sg_status_t;
++static pthread_mutex_t g_sg_status_mu = PTHREAD_MUTEX_INITIALIZER;
++static sg_status_t g_sg_status;
++static _Atomic uint64_t g_sg_seen_present;
++static void sg_publish_status(void) {
++    sg_status_t next = {0};
++    if (g_sg.failed) next.state = -1;
++    else if (g_sg.unconfigured) next.state = -2;
++    else if (g_sg.on) {
++        next.state = g_sg.done && g_sg.done_present + 2 >= g_tex_frame + 1 ? 1 : 2;
++        next.rw = g_sg.last_rw; next.rh = g_sg.last_rh; next.dw = g_sg.out_w; next.dh = g_sg.out_h;
++        if (next.state == 2) for (int i = 0; i < SG_REASONS; ++i) next.skips += g_sg.skipped[i];
++    }
++    pthread_mutex_lock(&g_sg_status_mu);
++    g_sg_status = next;
++    pthread_mutex_unlock(&g_sg_status_mu);
++}
 +int vk_sgsr2_status(char *buf, size_t n) {
-+    int st; uint64_t sk = 0; for (int i = 0; i < SG_REASONS; i++) sk += g_sg.skipped[i];
-+    if (g_sg.failed) { st = -1; snprintf(buf, n, "Unavailable: Vulkan pipelines failed"); }
-+    else if (g_sg.unconfigured) { st = -1; snprintf(buf, n, "No SGSR 2 profile for this game"); }
-+    else if (!g_sg.on) { st = 0; snprintf(buf, n, "Off"); }
-+    else if (g_sg.done && g_sg.done_present + 2 >= g_tex_frame + 1) { st = 1; snprintf(buf, n, "Active %ux%u -> %ux%u", g_sg.last_rw, g_sg.last_rh, g_sg.out_w, g_sg.out_h); }
-+    else { st = 2; snprintf(buf, n, "Waiting (%llu frames by game)", (unsigned long long)sk); }
-+    return st;
++    pthread_mutex_lock(&g_sg_status_mu);
++    sg_status_t s = g_sg_status;
++    pthread_mutex_unlock(&g_sg_status_mu);
++    switch (s.state) {
++    case -2: snprintf(buf, n, "No SGSR 2 profile for this game"); return -1;
++    case -1: snprintf(buf, n, "Unavailable: Vulkan pipelines failed"); break;
++    case 1: snprintf(buf, n, "Active %ux%u -> %ux%u", s.rw, s.rh, s.dw, s.dh); break;
++    case 2: snprintf(buf, n, "Waiting (%llu frames by game)", (unsigned long long)s.skips); break;
++    default: snprintf(buf, n, "Off"); break;
++    }
++    return s.state;
 +}
 +
 +// DM_VK_SGSR2_IDENT=1: the Vulkan identity of each SGSR2 input and output (res_uid: one number per VkImage + memory + description, a new one when a
@@ -502,7 +523,7 @@ index 0000000..56324ac
 +    uint64_t p = atomic_load_explicit(&g_scene.present, memory_order_relaxed);
 +    *rw = atomic_load_explicit(&g_scene.rw, memory_order_relaxed); *rh = atomic_load_explicit(&g_scene.rh, memory_order_relaxed);
 +    *aw = atomic_load_explicit(&g_scene.aw, memory_order_relaxed); *ah = atomic_load_explicit(&g_scene.ah, memory_order_relaxed);
-+    return p && p + 120 >= g_tex_frame + 1 && *aw && *ah;
++    return p && p + 120 >= atomic_load_explicit(&g_sg_seen_present, memory_order_relaxed) && *aw && *ah;
 +}
 +static void sg_scene_note(uint32_t rw, uint32_t rh, uint32_t aw, uint32_t ah) {
 +    if (!g_sg.mon || atomic_load_explicit(&g_scene.present, memory_order_relaxed) == g_tex_frame + 1) return;
@@ -603,7 +624,7 @@ index 0000000..56324ac
 +}
 +
 +// Before begin_pass: 1 when SGSR2 drew this upscale draw's output (the draw is skipped), 0 to let the game's draw run.
-+static int sg_try_upscale(void) {
++static int sg_record_upscale(void) {
 +    sg_live(); if (!g_sg.read) sg_read();
 +    if (!g_sg.on || g_sg.failed) { if (g_sg.mon && S.sh[1] && S.sh[1]->key == g_sg.mon_fs) sg_scene_off(); return 0; }
 +    if (!S.sh[1] || S.sh[1]->key != g_sg.fs) return 0;
@@ -779,6 +800,20 @@ index 0000000..56324ac
 +    if (!g_sg.done++) VKLOG("SGSR2: first frame: %ux%u of %ux%u (%s-Z depth %ux%u) -> %ux%u at %d,%d of %ux%u; tan(hfov/2) %.4f, near %g",
 +                            rw, rh, src->w, src->h, g_sg.reversed ? "reverse" : "normal", dep->w, dep->h, dw, dh, dx, dy, tw, th, tan_half, znear);
 +    return 1;
++}
++
++static int sg_try_upscale(void) {
++    static uint64_t present;
++    static unsigned generation;
++    int was_failed = g_sg.failed;
++    int recorded = sg_record_upscale();
++    if (recorded || present != g_tex_frame + 1 || generation != g_sg_gen_seen || was_failed != g_sg.failed) {
++        present = g_tex_frame + 1;
++        generation = g_sg_gen_seen;
++        atomic_store_explicit(&g_sg_seen_present, present, memory_order_relaxed);
++        if (g_sg.on || g_sg.failed || g_sg.unconfigured || g_sg_status.state) sg_publish_status();
++    }
++    return recorded;
 +}
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2.c b/nxnative/dm/android/gfx_vk_sgsr2.c
 new file mode 100644
@@ -3925,7 +3960,7 @@ index dac8eca..7dc312b 100644
  NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (void)d; return guest_ns(); }
  NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
 diff --git a/nxnative/dm/host/hle_fpslock.c b/nxnative/dm/host/hle_fpslock.c
-index fb0ea6e..c9d76e6 100644
+index fb0ea6e..d5c25dd 100644
 --- a/nxnative/dm/host/hle_fpslock.c
 +++ b/nxnative/dm/host/hle_fpslock.c
 @@ -5,6 +5,7 @@
@@ -3936,7 +3971,7 @@ index fb0ea6e..c9d76e6 100644
  
  // What a field holds: the frame rate as a float or int32, vsyncs per frame (60 / frame rate) as an int32, or the frame time in milliseconds or seconds as a float. Copies: consecutive copies of the value
  // (Unreal keeps one for the game thread, one for the render thread). A row with no pointer (ptr_off 0) has its field at main + field: a constant in main's read-only data, which the loader
-@@ -193,6 +194,112 @@ static void imp_tick(uint8_t *base, int target) {
+@@ -193,6 +194,129 @@ static void imp_tick(uint8_t *base, int target) {
      }
  }
  
@@ -3951,6 +3986,7 @@ index fb0ea6e..c9d76e6 100644
 +// Preference 0 (the default) leaves the game's values or puts them back. Set by the graphics menu (dm_ue_budget_set, live) or DM_UE_DYNRES_BUDGET=0|100|85|70
 +// at start. DM_UE_CVAR_SCAN=1 logs, read only, every float or int console variable object around them (value copies and help text), once.
 +// UEB_BEGIN (sgsr2/tests/test_ue_budget.py compiles this block on its own, from the patch, with rd() over its own memory)
++#include <pthread.h>
 +enum { UEB_N = 4 };
 +static const char k_ueb_build[] = "1719aabfa5eae42b132b65770b871288";
 +static const uint64_t k_ueb_obj[UEB_N] = {0x84ecdc8, 0x84ecde0, 0x84ecdf8, 0x84ece10};
@@ -3959,11 +3995,18 @@ index fb0ea6e..c9d76e6 100644
 +static struct { int on, state, waits, nlog, target; uint64_t ticks, vt_f, vt_i, val[UEB_N]; float base[UEB_N], now[UEB_N]; uint32_t wrote[UEB_N]; int written[UEB_N]; } g_ueb;
 +static int ueb_pref_ok(int v) { return v == 0 || v == 100 || v == 85 || v == 70; }
 +void dm_ue_budget_set(int pct) { if (ueb_pref_ok(pct)) atomic_store_explicit(&g_ueb_pref, pct, memory_order_relaxed); }
-+// For the graphics menu: 1 written or ready, 0 waiting for the game (or not this game), -1 refused; the game's values and the ones in effect (ms)
++// Menu readers see one completed update, including all four budgets.
++static pthread_mutex_t g_ueb_menu_mu = PTHREAD_MUTEX_INITIALIZER;
++static struct { int state, target; float base[UEB_N], now[UEB_N]; } g_ueb_menu;
 +int dm_ue_budget_info(float base[UEB_N], float now[UEB_N], int *pref, int *target) {
-+    for (int i = 0; i < UEB_N; i++) { base[i] = g_ueb.base[i]; now[i] = g_ueb.now[i]; }
-+    *pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed); *target = g_ueb.target;
-+    return !g_ueb.on ? 0 : g_ueb.state;
++    pthread_mutex_lock(&g_ueb_menu_mu);
++    memcpy(base, g_ueb_menu.base, sizeof g_ueb_menu.base);
++    memcpy(now, g_ueb_menu.now, sizeof g_ueb_menu.now);
++    *target = g_ueb_menu.target;
++    int state = g_ueb_menu.state;
++    pthread_mutex_unlock(&g_ueb_menu_mu);
++    *pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
++    return state;
 +}
 +// An FString in the console object's first 0x80 bytes (its Help: a UTF-32 TCHAR pointer, then its length with the terminator and its capacity), as ASCII
 +static void ueb_help(uint64_t obj, char *out, size_t n) {
@@ -3991,8 +4034,7 @@ index fb0ea6e..c9d76e6 100644
 +    LOG("main: console variable scan: %d float or int objects in main+%#llx..+%#llx (read only; DM_UE_CVAR_SCAN)", found,
 +        (unsigned long long)(k_ueb_obj[0] - 0x600), (unsigned long long)(k_ueb_obj[0] + 0x900));
 +}
-+static void ueb_tick(uint8_t *base, int target) {
-+    if (g_ueb.state < 0 || g_ueb.ticks++ % 15) return;   // every 15th present: the game sets them at start and when its own settings change
++static void ueb_update(uint8_t *base, int target) {
 +    int pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
 +    if (pref < 0) { const char *e = getenv("DM_UE_DYNRES_BUDGET"); int v = e ? atoi(e) : 0, unset = -1; if (!ueb_pref_ok(v)) v = 0;
 +                    atomic_compare_exchange_strong(&g_ueb_pref, &unset, v); pref = atomic_load(&g_ueb_pref); }
@@ -4044,12 +4086,22 @@ index fb0ea6e..c9d76e6 100644
 +        LOG("main: dynamic resolution budgets %.3f %.3f %.3f %.3f ms (the game's %.3f %.3f %.3f %.3f%s; preference %d, %d fps target)", g_ueb.now[0], g_ueb.now[1], g_ueb.now[2], g_ueb.now[3],
 +            g_ueb.base[0], g_ueb.base[1], g_ueb.base[2], g_ueb.base[3], regame ? ", newly set by the game" : "", pref, target); }
 +}
++static void ueb_tick(uint8_t *base, int target) {
++    if (g_ueb.state < 0 || g_ueb.ticks++ % 15) return;
++    ueb_update(base, target);
++    pthread_mutex_lock(&g_ueb_menu_mu);
++    memcpy(g_ueb_menu.base, g_ueb.base, sizeof g_ueb_menu.base);
++    memcpy(g_ueb_menu.now, g_ueb.now, sizeof g_ueb_menu.now);
++    g_ueb_menu.target = g_ueb.target;
++    g_ueb_menu.state = g_ueb.on ? g_ueb.state : 0;
++    pthread_mutex_unlock(&g_ueb_menu_mu);
++}
 +// UEB_END
 +
  void dm_fps_lock_tick(void) {
  #if defined(DM_ANDROID)
      extern void dm_code_mods_tick(void);
-@@ -205,6 +312,7 @@ void dm_fps_lock_tick(void) {
+@@ -205,6 +329,7 @@ void dm_fps_lock_tick(void) {
          int nlocks = fps_row_count();
          for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
              for (int k = 0; k < nlocks; k++) if (!strcmp(g_mod[i].build_id, fps_row_get(k).build)) { if (nrow < FPS_MAX_ROWS) rows[nrow++] = k; base = g_mod[i].base; }
@@ -4057,7 +4109,7 @@ index fb0ea6e..c9d76e6 100644
              if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
              else if (!nrow) { imp_load(g_mod[i].build_id); if (g_nimp) base = g_mod[i].base; }
          }
-@@ -241,6 +349,7 @@ void dm_fps_lock_tick(void) {
+@@ -241,6 +366,7 @@ void dm_fps_lock_tick(void) {
                  LOG("main: %s%s %s → %s (%s)", row.what, row.copies > 1 ? (c ? " (render thread)" : " (game thread)") : "", was, now, src); }
          }
      }
