@@ -558,7 +558,7 @@ dados do app. O kit nunca faz isso.
 O dono mandou o `pacote`: um texto de 7330 linhas com 5 sessões de log e nenhum `bench`. As linhas `[pace]` saem uma a cada 600 quadros
 (~10 s). Cada uma traz o FPS, o tempo de GPU do quadro (`GPU=`, média móvel de ~16 quadros) e `thermal=`, que é o
 `AThermal_getThermalHeadroom` da previsão de 10 s (1,0 = limiar do throttling severo). As sessões foram seguidas, sem o aparelho esfriar
-entre elas: todas começam com `thermal` 0,55–0,64. O dono jogou sem o cooler na primeira; nas outras, falta confirmar.
+entre elas: todas começam com `thermal` 0,55–0,64. **Todas as cinco foram sem o cooler** (confirmado pelo dono em 10/12).
 
 | Sessão | Configuração | Antes de aquecer | Depois de `thermal` ≥ 0,92 |
 |---|---|---|---|
@@ -585,7 +585,7 @@ COMPROVADO_DEVICE:
 INFERIDO:
 - Com o SGSR 2, o que impede 60 FPS quente são os passes no tamanho da saída (~3,75 ms em 1080p, §12.5). No piso não há mais
   resolução para cortar.
-- O cooler deve atrasar ou evitar o `thermal` ≥ 0,92, e com ele o corte de relógio. Falta medir.
+- O cooler (GameSir FX5) deve atrasar ou evitar o `thermal` ≥ 0,92, e com ele o corte de relógio. Nenhum teste foi feito com ele: falta medir.
 - O serrilhado que sobra combina com `jitter off` na linha `SGSR2: on`: sem jitter, o upscaler temporal não tem amostras subpixel novas.
 
 Próximo: testar com o cooler (Ajustada, SGSR 2 ligado e desligado); testar Nitidez desligada (−0,79 ms) e Jitter ligado; no código,

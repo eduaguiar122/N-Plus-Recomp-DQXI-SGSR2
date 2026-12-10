@@ -14,7 +14,7 @@ Detalhes e provas: [relatório §12](https://github.com/eduaguiar122/N-Plus-Reco
 | Custo do SGSR 2 | ~5,4 ms com a cena em 1600x900; ~4,35 ms com a cena em 960x540. Fixos na saída 1080p: upscale 2,95 ms + RCAS 0,79 ms |
 | Orçamentos de resolução dinâmica a 60 FPS | "Ajustada ao FPS" leva o jogo a reduzir a cena (1376x776 sem SGSR 2; 960x540, o piso, com SGSR 2) |
 
-## FPS (linhas `[pace]`, 5 sessões seguidas, sem cooler)
+## FPS (linhas `[pace]`, 5 sessões seguidas, todas sem o cooler)
 
 | Configuração | Frio | Quente (headroom térmico ≥ 0,92) |
 |---|---|---|
@@ -29,9 +29,10 @@ na saída impedem os 60.
 
 ## Pendente
 
-1. Medir com o cooler GameSir FX5; Jitter ligado e Nitidez desligada.
+1. Medir com o cooler GameSir FX5 (nenhum teste foi feito com ele); Jitter ligado e Nitidez desligada.
 2. Baratear os passes `upscale` e RCAS do SGSR 2 no Adreno (variante 2 passes, fp16, tamanho de workgroup, nitidez opcional ou fundida).
 3. Medir também a CPU (`work` sai 0,0 porque a taxa adaptativa está desligada no perfil).
 4. Números finais com o APK não-debuggable; `restaurar` no fim.
 
-Pedidos de auditoria: [Copilot (plano Free)](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT.md) e [Codex](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX.md).
+Auditoria profunda (vetores de movimento, otimização e reconstrução): [PROMPT-CODEX-AUDITORIA-PROFUNDA.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX-AUDITORIA-PROFUNDA.md).
+Pedidos curtos: [Copilot (plano Free)](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT.md) e [Codex](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX.md).
