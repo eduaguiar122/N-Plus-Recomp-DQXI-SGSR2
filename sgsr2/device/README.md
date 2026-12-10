@@ -10,6 +10,7 @@ por Wi-Fi do próprio aparelho. Não precisa de PC nem de root.
 | `axml_edit.py` | Leitor estrito do manifesto binário e o editor do `android:debuggable` |
 | `nplus_apk/` | Empacotador e assinador do N+ 3.7.6, sem nenhuma mudança (MIT) |
 | `dqxi_bench_parse.py` | Leitor do log da medição (`bench`) |
+| `dqxi_pacote.py` | Junta os logs e medições num `.txt` e num `.zip` em Downloads (`pacote`), só os arquivos da lista: nunca a chave, saves, APKs, logcat ou o endereço do adb |
 
 ## Instalar o kit
 
@@ -68,6 +69,7 @@ O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vez
 | `diag-ligar` / `diag-desligar`, `varredura-*`, `relogio-*` | Chaves de diagnóstico no `env.txt`, sempre com backup | **sim** (`env.txt`) |
 | `restaurar-env [ultimo]` | Volta o `env.txt` ao original | **sim** (`env.txt`) |
 | `log`, `bench` | Logs do jogo e medição | não |
+| `pacote` | Junta todos os logs e medições em `Downloads/dqxi-logs-<data>.txt` (relatório para mandar) e `.zip` (arquivos completos) | não (só escreve em Downloads) |
 
 Sequência sem nada para trocar (cada linha é um comando; rode dentro de `~/dqxi-kit/sgsr2/device`):
 

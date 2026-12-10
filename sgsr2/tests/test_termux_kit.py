@@ -242,11 +242,62 @@ class TermuxKit(unittest.TestCase):
         self.assertIn('    47.2 fps', r.stdout)
         self.assertIn('scene: render 1280x720..1600x900', r.stdout)
 
+    def test_pacote_bundles_only_the_logs(self):
+        # what the owner asked for: every test log in one file in Downloads to send; the key, saves, APKs, adb address and logcat stay out
+        work = os.path.join(self.home, 'dqxi-sgsr2')
+        downloads = os.path.join(self.home, 'storage', 'downloads')
+        os.makedirs(downloads)
+        ident = ('[dm] [vk] SGSR2 ident: frame_id %d pass_id 3 role output res_uid %d (CHANGED) (since frame 1) VkImage 0x1 VkDeviceMemory 0x2 '
+                 'sub 0x0 pool 0x0+0x0 format 37 1920x1080 samples 1 usage 0x17 layout 2 view_uid 1 VkImageView 0x3')
+        first = ['[dm] boot', '[dm] [vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)', ROUND[0]] + [ident % (i, 1 + i % 3) for i in range(30)]
+        later = first + ["[dm] main: dynamic resolution budgets 16.500 15.000 17.500 14.000 ms (the game's 33.000 30.000 35.000 28.000; preference 100, 60 fps target)",
+                         '[dm] [vk] scene: render 960x540..960x540 of 1600x900, mean 36.0% of its pixels, 0 size changes in 601 frames (presents 1-601, SGSR 2 on)',
+                         '[dm] [pace] 52.0 fps (itv 1v=400 2v=190 3v+=10), work p50=12.0/p90=14.0/p95=15.0 ms, GPU=17.9 ms, late=20/64, fg=off, thermal=0.50']
+        for name, lines in (('20261209-191854-046', first), ('20261209-195445-498', later)):
+            d = os.path.join(work, 'logs', name)
+            os.makedirs(d)
+            with open(os.path.join(d, 'log.txt'), 'w') as f:
+                f.write('\n'.join(lines) + '\n')
+            with open(os.path.join(d, 'sgsr2.txt'), 'w') as f:
+                f.write('\n'.join(l for l in lines if 'SGSR2' in l) + '\n')
+        secret = '{"n": "1", "e": "3", "d": "424242424242", "cert": "00"}'
+        for rel in ('chave-port.json', 'chaves/k.json', 'logs/logcat-20261209.txt', 'backup/dados-1.tar', 'apk/base-196609.apk',
+                    'relatorios/identidade-1.txt', 'logs/20261209-195445-498/extra.json'):
+            os.makedirs(os.path.dirname(os.path.join(work, rel)), exist_ok=True)
+            with open(os.path.join(work, rel), 'w') as f:
+                f.write(secret + ' 192.168.0.145:43597 account@example.com\n')
+        r = self.run_kit('pacote')
+        txts = [n for n in os.listdir(downloads) if n.endswith('.txt')]
+        zips = [n for n in os.listdir(downloads) if n.endswith('.zip')]
+        self.assertEqual((len(txts), len(zips)), (1, 1), os.listdir(downloads))
+        self.assertIn(txts[0], r.stdout)
+        text = read(os.path.join(downloads, txts[0]))
+        self.assertIn('SESSÃO 20261209-191854-046', text)
+        self.assertIn('SESSÃO 20261209-195445-498', text)
+        self.assertIn('mesma sessão do jogo que 20261209-191854-046', text)   # the second copy carries only its new lines
+        self.assertEqual(text.count('[dm] boot'), 1)
+        self.assertIn('output: 30 registros, 3 res_uid diferentes, 30 CHANGED', text)
+        self.assertNotIn('SGSR2 ident: frame_id', text)
+        self.assertIn('52.0 fps', text)
+        self.assertIn('960x540..960x540', text)
+        for bad in ('424242424242', '192.168.0.145', 'account@example.com'):
+            self.assertNotIn(bad, text)
+        with zipfile.ZipFile(os.path.join(downloads, zips[0])) as z:
+            names = sorted(z.namelist())
+            blob = b''.join(z.read(n) for n in names)
+        self.assertEqual(names, ['LEIA-ME.txt', 'logs/20261209-191854-046/log.txt', 'logs/20261209-191854-046/sgsr2.txt',
+                                 'logs/20261209-195445-498/log.txt', 'logs/20261209-195445-498/sgsr2.txt'])
+        self.assertIn(b'SGSR2 ident: frame_id', blob)   # the zip keeps the full files
+        for bad in (b'424242424242', b'192.168.0.145', b'account@example.com'):
+            self.assertNotIn(bad, blob)
+
     def test_estado_lists_new_keys(self):
         r = self.run_kit('relogio-antigo')
         r = subprocess.run(['bash', SCRIPT], capture_output=True, text=True,
                            env=dict(os.environ, FAKE_ROOT=self.root, HOME=self.home, PATH=self.bin + ':' + os.environ['PATH'], FAKE_DEVICE_DIR=DEVICE))
         self.assertIn('bench <rótulo>', r.stdout)
+        self.assertIn('pacote', r.stdout)
+        self.assertIn('fora da lista do N+ 3.7.6', r.stdout)   # the whole header, to its last line
         self.assertIn('relogio-antigo', r.stdout)
 
 

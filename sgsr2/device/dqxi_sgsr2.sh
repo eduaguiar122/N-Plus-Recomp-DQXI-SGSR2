@@ -29,6 +29,7 @@
 #   restaurar-env [ultimo|arquivo] volta o env.txt ao original (o de antes da 1ª mudança feita por este script);
 #                                  'ultimo' desfaz só a última mudança
 #   log                            copia log.txt e log.prev.txt e separa as linhas do SGSR 2 e do 60 FPS/resolução
+#   pacote                         junta os logs e medições em Downloads (dqxi-logs-<data>.txt e .zip) para mandar para análise
 #   bench <rótulo> [segundos]      mede uma rodada com o jogo ABERTO e parado na cena de teste (padrão 90 s): amostra GPU, CPU,
 #                                  temperatura a cada 5 s, recorta o log da rodada e grava resultado.txt + uma linha em
 #                                  ~/dqxi-sgsr2/bench/matriz.tsv (rótulos sugeridos: A-30-100, B-60-100, C-60-dinamica...)
@@ -538,6 +539,18 @@ sample() {   # uma amostra: MHz da GPU, % ocupada, MHz do núcleo principal (cpu
   sh_dev 'g=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq 2>/dev/null || cat /sys/class/kgsl/kgsl-3d0/gpuclk 2>/dev/null); b=$(cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage 2>/dev/null | tr -dc 0-9); c=$(cat /sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq 2>/dev/null); t=$(dumpsys battery 2>/dev/null | grep -m1 " temperature" | tr -dc 0-9); s=$(dumpsys thermalservice 2>/dev/null | grep -m1 -oE "Thermal Status: [0-9]+" | tr -dc 0-9); echo "$g|$b|$c|$t|$s"'
 }
 
+cmd_pacote() {   # os logs dos testes num .txt e num .zip em Downloads (só logs do jogo e medições: sem chave, APK, save, adb ou logcat)
+  local dl
+  for dl in "$HOME/storage/downloads" "$HOME/storage/shared/Download" ''; do [[ -n "$dl" && -d "$dl" ]] && break; done
+  [[ -n "$dl" ]] || fail "não achei a pasta Downloads: rode  termux-setup-storage  e permita o acesso"
+  [[ -d "$WORK/logs" || -d "$WORK/bench" ]] || fail "nenhum log ainda: depois de jogar, rode  bash dqxi_sgsr2.sh log"
+  local s rev; s="$(stamp)"; rev="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || true)"
+  python3 -I "$HERE/dqxi_pacote.py" "$WORK" "$dl/dqxi-logs-$s.txt" "$dl/dqxi-logs-$s.zip" "$rev" || fail "não consegui montar o pacote"
+  echo "em Downloads:"
+  echo "  dqxi-logs-$s.txt   ($(du -h "$dl/dqxi-logs-$s.txt" | cut -f1)) relatório de texto: mande este"
+  echo "  dqxi-logs-$s.zip   ($(du -h "$dl/dqxi-logs-$s.zip" | cut -f1)) os arquivos completos, se o .txt não bastar"
+}
+
 cmd_bench() {
   local label="${1:-}" secs="${2:-90}"
   [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]] || fail "uso: bench <rótulo> [segundos]  (rótulo só com letras, números, ponto, hífen; ex.: B-60-dinamica)"
@@ -571,6 +584,7 @@ case "${1:-}" in
   copiar-apk) cmd_copiar_apk ;;
   motor) shift; cmd_motor "$@" ;;
   chave) cmd_chave ;;
+  pacote) cmd_pacote ;;
   preparar) shift; cmd_preparar "${1:-}" "${2:-}" ;;
   preparar-diag) shift; cmd_preparar "${1:-}" "${2:-}" --debuggable ;;
   instalar) shift; cmd_instalar "$@" ;;
@@ -587,5 +601,5 @@ case "${1:-}" in
   varredura-desligar) cmd_scan 0 ;;
   relogio-antigo) cmd_tick antigo ;;
   relogio-perfil) cmd_tick perfil ;;
-  *) sed -n '2,41p' "$0"; exit 1 ;;
+  *) sed -n '2,43p' "$0"; exit 1 ;;
 esac

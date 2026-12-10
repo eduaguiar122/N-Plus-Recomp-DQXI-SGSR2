@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Junta os logs dos testes do kit num relatório de texto e num zip, para o dono mandar para análise.
+
+uso: dqxi_pacote.py <pasta do kit (~/dqxi-sgsr2)> <relatorio.txt> <logs.zip> [revisão do kit]
+
+Só lê ~/dqxi-sgsr2/logs/<data>/ e ~/dqxi-sgsr2/bench/, e só arquivos com os nomes da lista abaixo (os que o kit grava ali com o log
+do jogo e as medições). Nunca entra: a chave, os APKs, os backups da pasta privada (saves), o motor, os relatórios de identidade
+(têm o endereço do adb) e o logcat (tem linhas de outros apps).
+
+O relatório de texto traz, por sessão: o resumo do `log`, os registros "SGSR2 ident" resumidos por papel e res_uid (são um por
+quadro, por isso só o resumo) e o log.txt inteiro sem essas linhas. Quando duas cópias são da mesma sessão do jogo (a segunda
+começa igual à primeira), só a parte nova entra. O zip leva os arquivos completos, com as linhas "SGSR2 ident".
+"""
+import collections
+import os
+import re
+import sys
+import time
+import zipfile
+
+LOG_FILES = ('log.txt', 'log.prev.txt', 'sgsr2.txt', 'fps-resolucao.txt')
+BENCH_FILES = ('resultado.txt', 'config.txt', 'amostras.tsv', 'log-trecho.txt', 'memoria-inicio.txt', 'memoria-fim.txt')
+MAX_BODY_LINES = 40000   # por sessão no texto (o zip leva tudo)
+RE_IDENT = re.compile(r'SGSR2 ident: .*?role (\w+) res_uid (\d+)')
+
+SUMMARY = (   # (rótulo, padrão, qual linha): o mesmo resumo do comando log
+    ('SGSR2 ligado', r'SGSR2: on', 'count'),
+    ('primeira imagem', r'SGSR2: first frame', 'first'),
+    ('quadros reconstruídos', r'frames upscaled by SGSR2', 'last'),
+    ('tempo de GPU do SGSR 2', r'SGSR2 GPU time', 'last'),
+    ('relógio da GPU', r'counter timestamps', 'first'),
+    ('limite do jogo', r't\.MaxFPS', 'last'),
+    ('orçamentos', r'dynamic resolution budget', 'last'),
+    ('cena', r'scene: render', 'last'),
+)
+
+
+def read_lines(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read().splitlines()
+
+
+def sessions(work):
+    d = os.path.join(work, 'logs')
+    if not os.path.isdir(d):
+        return []
+    return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)) and re.fullmatch(r'[0-9-]+', n))
+
+
+def summary(lines):
+    out = []
+    for label, pat, how in SUMMARY:
+        rx = re.compile(pat)
+        hits = [l for l in lines if rx.search(l)]
+        v = str(len(hits)) if how == 'count' else (hits[0] if how == 'first' else hits[-1]) if hits else '(nenhuma)'
+        out.append(f'  {label:24s} {v}')
+    fails = [l for l in lines if re.search(r'SGSR2.*(fail|error|disabled)', l, re.I) and 'SGSR2 ident' not in l]
+    out.append(f'  {"falhas do SGSR 2":24s} {len(fails)}')
+    out.append('  ritmo ([pace], uma linha a cada 600 quadros):')
+    out += ['    ' + l for l in lines if '[pace]' in l] or ['    (nenhuma)']
+    return out
+
+
+def ident_summary(lines):
+    per = collections.Counter()
+    changed = collections.Counter()
+    for l in lines:
+        m = RE_IDENT.search(l)
+        if m:
+            per[(m[1], int(m[2]))] += 1
+            if '(CHANGED)' in l:
+                changed[m[1]] += 1
+    if not per:
+        return ['  (nenhum registro SGSR2 ident)']
+    roles = collections.defaultdict(list)
+    for (role, uid), n in per.items():
+        roles[role].append((n, uid))
+    out = []
+    for role in sorted(roles):
+        items = sorted(roles[role], reverse=True)
+        top = ', '.join(f'res_uid {u}: {n}' for n, u in items[:8])
+        out.append(f'  {role}: {sum(n for n, _ in items)} registros, {len(items)} res_uid diferentes, {changed[role]} CHANGED; {top}'
+                   + (' …' if len(items) > 8 else ''))
+    return out
+
+
+def build(work, txt, zpath, rev=''):
+    names = sessions(work)
+    out = [f'DQXI S / SGSR 2: logs dos testes ({time.strftime("%Y-%m-%d %H:%M:%S")}, kit {rev or "?"})',
+           'Gerado por dqxi_sgsr2.sh pacote. Só logs do jogo e medições: sem chave, APK, save, endereço do adb ou logcat.', '']
+    prev = None   # (sessão, linhas) da última cópia incluída
+    for name in names:
+        d = os.path.join(work, 'logs', name)
+        logf = os.path.join(d, 'log.txt') if os.path.exists(os.path.join(d, 'log.txt')) else os.path.join(d, 'log.prev.txt')
+        if not os.path.exists(logf):
+            continue
+        lines = read_lines(logf)
+        out += ['=' * 100, f'SESSÃO {name} ({os.path.basename(logf)}, {len(lines)} linhas)', '-- resumo']
+        out += summary(lines)
+        out += ['-- SGSR2 ident (resumo por papel)'] + ident_summary(lines)
+        start = 0
+        if prev and len(lines) >= len(prev[1]) and prev[1] and lines[:len(prev[1])] == prev[1]:
+            start = len(prev[1])
+            out.append(f'-- log (mesma sessão do jogo que {prev[0]}: só as linhas {start + 1} em diante; sem as linhas SGSR2 ident)')
+        else:
+            out.append('-- log (sem as linhas SGSR2 ident)')
+        body = [l for l in lines[start:] if 'SGSR2 ident:' not in l]
+        if len(body) > MAX_BODY_LINES:
+            out.append(f'   ({len(body) - MAX_BODY_LINES} linhas do começo cortadas aqui; o zip tem o arquivo inteiro)')
+            body = body[-MAX_BODY_LINES:]
+        out += body
+        out.append('')
+        prev = (name, lines)
+    bench = os.path.join(work, 'bench')
+    if os.path.isdir(bench):
+        for name in sorted(os.listdir(bench)):
+            d = os.path.join(bench, name)
+            if not os.path.isdir(d):
+                continue
+            out += ['=' * 100, f'MEDIÇÃO {name}']
+            for f in ('resultado.txt', 'config.txt', 'amostras.tsv'):
+                p = os.path.join(d, f)
+                if os.path.exists(p):
+                    out += [f'-- {f}'] + read_lines(p)
+            out.append('')
+        if os.path.exists(os.path.join(bench, 'matriz.tsv')):
+            out += ['=' * 100, 'MATRIZ (bench/matriz.tsv)'] + read_lines(os.path.join(bench, 'matriz.tsv'))
+    if not names and not os.path.isdir(bench):
+        out.append('(nenhum log: rode antes  bash dqxi_sgsr2.sh log  depois de jogar)')
+    with open(txt + '.partial', 'w', encoding='utf-8') as f:
+        f.write('\n'.join(out) + '\n')
+    os.replace(txt + '.partial', txt)
+
+    count = 0
+    with zipfile.ZipFile(zpath + '.partial', 'w', zipfile.ZIP_DEFLATED) as z:
+        for name in names:
+            for f in LOG_FILES:
+                p = os.path.join(work, 'logs', name, f)
+                if os.path.isfile(p):
+                    z.write(p, f'logs/{name}/{f}'); count += 1
+        if os.path.isdir(bench):
+            for name in sorted(os.listdir(bench)):
+                for f in BENCH_FILES:
+                    p = os.path.join(bench, name, f)
+                    if os.path.isfile(p):
+                        z.write(p, f'bench/{name}/{f}'); count += 1
+            if os.path.isfile(os.path.join(bench, 'matriz.tsv')):
+                z.write(os.path.join(bench, 'matriz.tsv'), 'bench/matriz.tsv'); count += 1
+        z.writestr('LEIA-ME.txt', __doc__)
+    os.replace(zpath + '.partial', zpath)
+    return len(names), count
+
+
+def main(argv):
+    if len(argv) < 4:
+        print(__doc__)
+        return 2
+    n, count = build(argv[1], argv[2], argv[3], argv[4] if len(argv) > 4 else '')
+    print(f'{n} sessão(ões) de log; {count} arquivo(s) no zip')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
