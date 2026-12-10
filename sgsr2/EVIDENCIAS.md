@@ -186,5 +186,7 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | Objeto sintético em movimento: PSNR de 27,01 dB (3CS), 21,50 dB (2CS), 27,18 dB (residual) | COMPROVADO_TESTE | Oito quadros, cena 51×37 e saída 102×74; não informa FPS da Adreno |
 | A saída intermediária de 1728×972 deve economizar ~0,56 ms no upscale com nitidez zero a 1080p | ESTIMADO | Escala por área × referência de 2,95 ms, antes do blit |
 | Clock da Adreno, qualidade em jogo e sustentação com o cooler FX5 nas novas opções | PENDENTE | Rodadas de pelo menos 300 s, com e sem cooler, após esfriamento |
+| O build do GitHub Actions reproduz os quatro SHA-256 do relatório (patch `ab8e8075…`, release `a489edd3…`, motor instalável `bdea6c2d…`, símbolos `f38e4695…`) | COMPROVADO_TESTE | Commit `9d5db77` (merge da branch do Codex), 68/68 testes no CI, NDK r27c |
+| Revisão `.4`: a checagem de formato pede também `TRANSFER_SRC` e `BLIT_SRC` (as imagens são criadas com `TRANSFER_SRC` e a saída é a origem do blit) e o alvo do jogo precisa de `BLIT_DST`; senão o quadro fica com o upscale do jogo. A revisão do gancho passa a `nplus-3.7.6-2026-12-10.4` para o log separar este motor do `.3` | COMPROVADO_CODIGO | Os formatos usados (RGBA16F, R32_UINT) têm esses recursos obrigatórios pela especificação; na Adreno 750 nada muda. Compilado localmente (NDK r28c, 211 fontes, 0 falhas); o motor oficial sai do CI com NDK r27c. Os hashes acima valem para o patch anterior |
 
 [Relatório, fontes, testes e comandos](reports/2026-12-10/CODEX_DEEP_AUDIT.md)

@@ -234,10 +234,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..613459e
+index 0000000..bb30aa5
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,589 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -256,7 +256,7 @@ index 0000000..613459e
 +// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
 +// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
 +// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
-+#define SG_HOOK_REV "nplus-3.7.6-2026-12-09.3"
++#define SG_HOOK_REV "nplus-3.7.6-2026-12-10.4"
 +#include "gfx_vk_sgsr2.h"
 +#include "gfx_vk_sgsr2_frame.h"
 +#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
@@ -456,6 +456,17 @@ index 0000000..613459e
 +          im ? im->sub : NULL, (unsigned long long)(im ? im->pool : 0), (unsigned long long)(im ? im->off : 0), (int)fmt, w, h, im ? im->samples : 1u,
 +          im ? (unsigned)im->usage : 0u, im ? (int)im->layout : -1, vuid, (unsigned long long)(uintptr_t)view);
 +    g_sg_role_uid[role] = uid;
++}
++
++// The blit into the game's target needs BLIT_DST on its format (vkCmdBlitImage, VUID-vkCmdBlitImage-dstImage-02000). The colour formats
++// UE4 renders to here have it on every conforming driver; a target without it is left to the game. Cached for the last format asked.
++static int sg_blit_dst_ok(VkFormat f) {
++    static VkFormat last = VK_FORMAT_UNDEFINED; static int ok;
++    if (f != last) {
++        VkFormatProperties p; vkGetPhysicalDeviceFormatProperties(V.pd, f, &p);
++        ok = (p.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0; last = f;
++    }
++    return ok;
 +}
 +
 +static int sg_depth_format(VkFormat f) {
@@ -703,6 +714,7 @@ index 0000000..613459e
 +                    S.vp[0][0], S.vp[0][1], S.vp[0][2], S.vp[0][3], (int)g_lower_left, (int)g_flipy, dx, dy, dw, dh, tw, th, rw, rh);
 +        return 0;
 +    }
++    if (!sg_blit_dst_ok(dst->fmt)) { sg_skip_why(SG_TARGET, "target format %d has no BLIT_DST", (int)dst->fmt); return 0; }
 +    // One output size, one draw a present. Device log of 03/12 22:34 (hook .6): from 239 s on, the game also drew this shader 1600x900 -> 1600x900
 +    // in turn with the 1920x1080 upscale, and the images and history were made again at each change, 715 times in two minutes, with frames of 200 to
 +    // 900 ms. SGSR2 now holds to one output size: a draw of another is left to the game, unless the held size is a copy (not enlarged) and this one
@@ -1176,10 +1188,10 @@ index 0000000..f334e31
 +    uint32_t display_width, uint32_t display_height);
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.c b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
 new file mode 100644
-index 0000000..b6bf2fa
+index 0000000..7d1d167
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
-@@ -0,0 +1,594 @@
+@@ -0,0 +1,597 @@
 +#ifndef _POSIX_C_SOURCE
 +#define _POSIX_C_SOURCE 199309L   /* clock_gettime (DM_VK_SGSR2_TIMING), for a strict C11 build such as the test harness */
 +#endif
@@ -1234,7 +1246,10 @@ index 0000000..b6bf2fa
 +    vkGetPhysicalDeviceFormatProperties(V.pd, format, &p);
 +    const VkFormatFeatureFlags required =
 +        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
-+        VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
++        VK_FORMAT_FEATURE_TRANSFER_DST_BIT |
++        /* every image is made with TRANSFER_SRC usage and the output is the blit's source (exec_sgsr2.inc): both are
++         * required for RGBA16F and R32_UINT by the spec, so this only refuses a driver that would break the blit */
++        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
 +    return (p.optimalTilingFeatures & required) == required;
 +}
 +
