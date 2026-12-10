@@ -22,6 +22,7 @@ import statistics
 import sys
 
 RE_PACE = re.compile(r'\[pace\] ([\d.]+) fps \(itv 1v=(\d+) 2v=(\d+) 3v\+=(\d+)\), work p50=([\d.]+)/p90=([\d.]+)/p95=([\d.]+) ms, GPU=([\d.]+) ms, late=(\d+)/64, fg=(\w+).*?thermal=([\d.-]+)')
+RE_CPU_SPAN = re.compile(r'cpu_span p50=([\d.]+)/p95=([\d.]+) ms \(n=(\d+)\)')
 RE_TIMING = re.compile(r'\[nvn\] timing up to frame \d+:(.*)$')
 RE_TITEM = re.compile(r' ([^;]+?) p50 ([\d.]+) / p95 ([\d.]+) / max ([\d.]+) ms \((\d+) frames\);')
 RE_ITV = re.compile(r'\[nvn\] frame interval up to frame \d+: >([\d.]+)ms (\d+) / (\d+) frames, p99 ([\d.]+) ms')
@@ -51,6 +52,9 @@ def parse_log(lines):
         if m:
             r['pace'].append({'fps': float(m[1]), 'i1': int(m[2]), 'i2': int(m[3]), 'i3': int(m[4]), 'p50': float(m[5]), 'p90': float(m[6]),
                               'p95': float(m[7]), 'gpu': float(m[8]), 'late': int(m[9]), 'fg': m[10], 'thermal': float(m[11])})
+            cpu = RE_CPU_SPAN.search(ln)
+            if cpu and 16 <= int(cpu[3]) <= 64:
+                r['pace'][-1]['cpu_span'] = (float(cpu[1]), float(cpu[2]))
             continue
         m = RE_TIMING.search(ln)
         if m:
@@ -172,6 +176,22 @@ def row(label, r, s):
     return out
 
 
+def thermal_summary(pace):
+    ranges = (('desconhecido', -float('inf'), 0), ('<0.85', 0, 0.85),
+              ('0.85–0.92', 0.85, 0.92), ('>=0.92', 0.92, float('inf')))
+    lines = []
+    for label, low, high in ranges:
+        windows = [p for p in pace if low <= p['thermal'] < high and p['fps'] > 0]
+        if windows:
+            # Each pace window represents 600 frames. Combine their elapsed times.
+            fps = statistics.harmonic_mean(p['fps'] for p in windows)
+            spans = [p['cpu_span'][1] for p in windows if 'cpu_span' in p]
+            lines.append(f'  thermal {label}: {len(windows)} janelas; {fps:.1f} fps; '
+                         f'GPU {fmt(mean([p["gpu"] for p in windows]))} ms; '
+                         f'CPU span p95 médio {fmt(mean(spans))} ms')
+    return lines
+
+
 def main(argv):
     if len(argv) < 3:
         print(__doc__)
@@ -186,6 +206,7 @@ def main(argv):
     lines = [f'rodada: {label}']
     for c, v in zip(COLUMNS, vals):
         lines.append(f'  {c:15s} {v}')
+    lines.extend(thermal_summary(r['pace']))
     if r['refused']:
         lines.append('  ATENÇÃO: o motor recusou os orçamentos (estrutura diferente); veja log-trecho.txt')
     if not r['pace']:

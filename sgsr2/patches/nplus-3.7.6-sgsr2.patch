@@ -234,10 +234,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..9a6acdd
+index 0000000..56324ac
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,542 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -288,6 +288,7 @@ index 0000000..9a6acdd
 +    float sharp;   // DM_VK_SGSR2_SHARP, 0-1
 +    uint32_t debug, timing;   // DM_VK_SGSR2_DEBUG (0-4), DM_VK_SGSR2_TIMING
 +    // the output size SGSR2 holds to (sg_try_upscale), whether that one enlarges, and the presents in a row with a draw of another size and none of it
++    uint32_t reconstruct_width;
 +    uint32_t out_w, out_h; int out_up; uint64_t other_present, other_n, relocks;
 +    int ident, unconfigured; uint32_t last_rw, last_rh;   // N+ port: DM_VK_SGSR2_IDENT; no profile row; the last render rectangle (menu status)
 +    int mon; uint64_t mon_fs;   // N+ port rev .3: the scene monitor (sg_scene_note) and the upscale draw it watches while SGSR 2 is off
@@ -360,6 +361,13 @@ index 0000000..9a6acdd
 +    g_sg.sharp = live_sharp >= 0 ? (float)live_sharp / 100.0f : sh ? (float)atof(sh) : 0.0f;
 +    if (!(g_sg.sharp > 0.0f)) g_sg.sharp = 0.0f; else if (g_sg.sharp > 1.0f) g_sg.sharp = 1.0f;
 +    { long v2 = live_dbg >= 0 ? live_dbg : dbg ? strtol(dbg, NULL, 10) : 0; g_sg.debug = v2 > 0 && v2 <= 4 ? (uint32_t)v2 : 0; }
++    const char *width = getenv("DM_VK_SGSR2_OUTPUT_WIDTH");
++    g_sg.reconstruct_width = width && !strcmp(width, "1600") ? 1600 : width && !strcmp(width, "1728") ? 1728 : 0;
++    if (g_sg.reconstruct_width) {
++        VkFormatProperties props;
++        vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R16G16B16A16_SFLOAT, &props);
++        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) g_sg.reconstruct_width = 0;
++    }
 +    g_sg.timing = tm && !strcmp(tm, "1");
 +    if (!g_sg.fs || !g_sg.view_fs || g_sg.view_reg < 0 || g_sg.view_reg >= 16 || g_sg.w2c < 0 || g_sg.v2c < 0 || g_sg.w2c % 4 || g_sg.v2c % 4 ||
 +        g_sg.w2c + 64 > 1024 || g_sg.v2c + 64 > 1024 || g_sg.reversed < 0) {
@@ -725,6 +733,10 @@ index 0000000..9a6acdd
 +    in.color = g_sg.cview; in.depth = g_sg.dview;
 +    in.render_width = rw; in.render_height = rh; in.input_width = src->w; in.input_height = src->h;
 +    in.display_width = dw; in.display_height = dh;
++    if (g_sg.reconstruct_width && dw == 1920 && dh == 1080 && rw <= g_sg.reconstruct_width && rh <= g_sg.reconstruct_width * 9 / 16) {
++        in.display_width = g_sg.reconstruct_width;
++        in.display_height = g_sg.reconstruct_width * 9 / 16;
++    }
 +    memcpy(in.clip_to_prev_clip, c2p, sizeof c2p);
 +    in.pre_exposure = 1.0f; in.camera_fov_angle_hor = tan_half; in.camera_near = znear;
 +    in.same_camera = (uint32_t)same; in.min_lerp_contribution = same ? 0.3f : 0.0f;
@@ -742,9 +754,9 @@ index 0000000..9a6acdd
 +    vk_img_barrier_all(cb);
 +    VkImageView out = VK_NULL_HANDLE;
 +    if (!vk_sgsr2_process_frame(g_sg.frame, cb, &in, &out) || !out || !vk_sgsr2_frame_output_image(g_sg.frame)) { sg_skip_why(SG_RECORD, "vk_sgsr2_process_frame refused (see the [RED] line before, if any)"); return 0; }
-+    VkImageBlit r = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)dw, (int32_t)dh, 1}},
++    VkImageBlit r = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)in.display_width, (int32_t)in.display_height, 1}},
 +                     {VK_IMAGE_ASPECT_COLOR_BIT, lv, ly, 1}, {{dx, dy, 0}, {dx + (int32_t)dw, dy + (int32_t)dh, 1}}};
-+    vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(g_sg.frame), VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, VK_FILTER_NEAREST);
++    vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(g_sg.frame), VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, in.display_width == dw ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 +    vk_img_barrier_all(cb);
 +    dst->gpu_w = 1;
 +    g_sg.done_key = g_sg.cur_key;
@@ -762,7 +774,7 @@ index 0000000..9a6acdd
 +        sg_ident(SG_ROLE_COLOR, src, src->img, src->fmt, src->w, src->h, g_sg.cview, full);
 +        sg_ident(SG_ROLE_DEPTH, dep, dep->img, dep->fmt, dep->w, dep->h, g_sg.dview, full);
 +        sg_ident(SG_ROLE_TARGET, dst, dst->img, dst->fmt, dst->w, dst->h, VK_NULL_HANDLE, full);
-+        sg_ident(SG_ROLE_OUT, NULL, vk_sgsr2_frame_output_image(g_sg.frame), VK_FORMAT_UNDEFINED, dw, dh, out, full);
++        sg_ident(SG_ROLE_OUT, NULL, vk_sgsr2_frame_output_image(g_sg.frame), VK_FORMAT_UNDEFINED, in.display_width, in.display_height, out, full);
 +    }
 +    if (!g_sg.done++) VKLOG("SGSR2: first frame: %ux%u of %ux%u (%s-Z depth %ux%u) -> %ux%u at %d,%d of %ux%u; tan(hfov/2) %.4f, near %g",
 +                            rw, rh, src->w, src->h, g_sg.reversed ? "reverse" : "normal", dep->w, dep->h, dw, dh, dx, dy, tw, th, tan_half, znear);
@@ -770,10 +782,10 @@ index 0000000..9a6acdd
 +}
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2.c b/nxnative/dm/android/gfx_vk_sgsr2.c
 new file mode 100644
-index 0000000..43c3a11
+index 0000000..4363b11
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2.c
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,262 @@
 +#include "gfx_vk_sgsr2.h"
 +#include "sgsr2_convert_comp.spv.h"
 +#include "sgsr2_activate_comp.spv.h"
@@ -793,6 +805,7 @@ index 0000000..43c3a11
 +    VkDescriptorSetLayout set_layout;
 +    VkPipelineLayout pipeline_layout;
 +    VkPipeline pipeline;
++    uint32_t group[2];
 +    uint32_t sampled_count;
 +    uint32_t storage_count;
 +} sgsr2_stage_t;
@@ -852,6 +865,19 @@ index 0000000..43c3a11
 +         VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", NULL},
 +        s->pipeline_layout, VK_NULL_HANDLE, -1
 +    };
++    s->group[0] = s->group[1] = 8;
++    const VkSpecializationMapEntry entries[2] = {{0,0,sizeof(uint32_t)}, {1,sizeof(uint32_t),sizeof(uint32_t)}};
++    VkSpecializationInfo specialization = {2, entries, sizeof s->group, s->group};
++    if (s == &g_sgsr2.stage[SGSR2_CONVERT2] || s == &g_sgsr2.stage[SGSR2_UPSCALE2]) {
++        const char *group = getenv("DM_VK_SGSR2_GROUP");
++        if (group && V.props.limits.maxComputeWorkGroupInvocations >= 256) {
++            if (!strcmp(group, "16x16") && V.props.limits.maxComputeWorkGroupSize[0] >= 16 && V.props.limits.maxComputeWorkGroupSize[1] >= 16)
++                s->group[0] = s->group[1] = 16;
++            if (!strcmp(group, "32x8") && V.props.limits.maxComputeWorkGroupSize[0] >= 32)
++                s->group[0] = 32;
++        }
++        ci.stage.pSpecializationInfo = &specialization;
++    }
 +    r = vkCreateComputePipelines(V.dev, V.pcache, 1, &ci, NULL, &s->pipeline);
 +    vkDestroyShaderModule(V.dev, shader, NULL);
 +    if (r) goto fail;
@@ -898,7 +924,7 @@ index 0000000..43c3a11
 +    if (!g_sgsr2.rcas) g_sgsr2.rcas = sgsr2_make_stage(&g_sgsr2.stage[3], "rcas", sgsr2_rcas_comp_spv, sizeof sgsr2_rcas_comp_spv, 1, 1);
 +    if (!g_sgsr2.rcas) VKLOG("SGSR2: no RCAS pass: sharpening (DM_VK_SGSR2_SHARP) stays off; the three passes run");
 +    const char *variant = getenv("DM_VK_SGSR2_VARIANT");
-+    if (variant && !strcmp(variant, "2cs")) {
++    if (variant && (!strcmp(variant, "2cs") || !strcmp(variant, "thermal"))) {
 +        if (sgsr2_make_stage(&g_sgsr2.stage[SGSR2_CONVERT2], "convert2", sgsr2_convert2_comp_spv, sizeof sgsr2_convert2_comp_spv, 4, 2) &&
 +            sgsr2_make_stage(&g_sgsr2.stage[SGSR2_UPSCALE2], "upscale2", sgsr2_upscale2_comp_spv, sizeof sgsr2_upscale2_comp_spv, 3, 2))
 +            VKLOG("SGSR2: experimental 2cs ready");
@@ -967,7 +993,7 @@ index 0000000..43c3a11
 +    vkUpdateDescriptorSets(V.dev, 1 + sampled_count + storage_count, writes, 0, NULL);
 +    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline);
 +    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline_layout, 0, 1, &set, 0, NULL);
-+    vkCmdDispatch(cb, (width + 7) / 8, (height + 7) / 8, 1);
++    vkCmdDispatch(cb, (width + stage->group[0] - 1) / stage->group[0], (height + stage->group[1] - 1) / stage->group[1], 1);
 +    vk_img_barrier_all(cb);
 +    return 1;
 +}
@@ -1115,10 +1141,10 @@ index 0000000..f334e31
 +    uint32_t display_width, uint32_t display_height);
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.c b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
 new file mode 100644
-index 0000000..14a9e5d
+index 0000000..b0995f8
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,594 @@
 +#ifndef _POSIX_C_SOURCE
 +#define _POSIX_C_SOURCE 199309L   /* clock_gettime (DM_VK_SGSR2_TIMING), for a strict C11 build such as the test harness */
 +#endif
@@ -1162,7 +1188,7 @@ index 0000000..14a9e5d
 +    int out_sharp;                             /* the last output is RCAS's */
 +    uint32_t history_read;
 +    int history_valid;
-+    int residual;
++    int residual, thermal_policy, hot;
 +    float prev_jitter[2];                      /* the jitter of the last frame recorded */
 +    vk_sgsr2_samplers_t samplers;
 +    int resources_ready;
@@ -1358,6 +1384,8 @@ index 0000000..14a9e5d
 +        free(f);
 +        return NULL;
 +    }
++    const char *variant = getenv("DM_VK_SGSR2_VARIANT");
++    f->thermal_policy = variant && !strcmp(variant, "thermal");
 +    const char *residual = getenv("DM_VK_SGSR2_RESIDUAL");
 +    f->residual = residual && !strcmp(residual, "1");
 +    return f;
@@ -1393,6 +1421,7 @@ index 0000000..14a9e5d
 +    double period_ns; uint64_t mask;
 +    unsigned next;             /* the next slot to use */
 +    int pending[SGSR2_TS_SLOTS], passes[SGSR2_TS_SLOTS], age[SGSR2_TS_SLOTS];
++    int two_pass[SGSR2_TS_SLOTS];
 +    float ms[4][SGSR2_TS_WIN]; int n[4];
 +    float last[4]; int last_passes;
 +    unsigned timed, skipped, lost;
@@ -1442,6 +1471,7 @@ index 0000000..14a9e5d
 +        }
 +        for (int p = 0; p < g_ts.passes[s]; p++) {
 +            float ms = (float)((double)((r[p + 1][0] - r[p][0]) & g_ts.mask) * g_ts.period_ns / 1.0e6);
++            if (p == 1 && g_ts.two_pass[s]) ms = 0.0f;  /* activate omitted */
 +            g_ts.last[p] = ms;
 +            if (g_ts.n[p] < SGSR2_TS_WIN) g_ts.ms[p][g_ts.n[p]++] = ms;
 +        }
@@ -1520,7 +1550,14 @@ index 0000000..14a9e5d
 +    /* From here commands can land in cb. The history counts as valid again only after all three
 +     * passes were recorded: a partial frame (say convert recorded, activate refused) would otherwise
 +     * leave a cleared or half-written history that the next frame reads as continuous. */
-+    const int two_pass = vk_sgsr2_two_pass_available() && !in->debug_mode;
++    if (f->thermal_policy && vk_sgsr2_two_pass_available()) {
++        extern float dm_sgsr2_thermal(void);
++        float headroom = dm_sgsr2_thermal();
++        int hot = headroom >= (f->hot ? 0.75f : 0.85f);
++        if (hot != f->hot) VKLOG("SGSR2: thermal %.2f, selected %s", (double)headroom, hot ? "2cs" : "3cs");
++        f->hot = hot;
++    }
++    const int two_pass = vk_sgsr2_two_pass_available() && !in->debug_mode && (!f->thermal_policy || f->hot);
 +    const int history_was_valid = f->history_valid && two_pass == f->samplers.two_pass;
 +    f->samplers.two_pass = two_pass;
 +    f->history_valid = 0;
@@ -1626,7 +1663,7 @@ index 0000000..14a9e5d
 +    VkImageView scene_output_view = f->scene_output.view;
 +
 +#define SGSR2_TS(i) do { if (ts_slot >= 0) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_ts.pool, (uint32_t)(ts_slot * SGSR2_TS_PER + (i))); } while (0)
-+    if (ts_slot >= 0) { g_ts.pending[ts_slot] = 1; g_ts.passes[ts_slot] = sharpen ? 4 : 3; g_ts.age[ts_slot] = 0; }
++    if (ts_slot >= 0) { g_ts.two_pass[ts_slot] = two_pass; g_ts.pending[ts_slot] = 1; g_ts.passes[ts_slot] = sharpen ? 4 : 3; g_ts.age[ts_slot] = 0; }
 +    SGSR2_TS(0);
 +    if (!vk_sgsr2_dispatch_convert(cb, params_buffer, params_offset, &f->samplers,
 +                                   opaque, in->color, in->depth, velocity,
@@ -2232,6 +2269,85 @@ index 4c58f42..f3323d5 100644
          switch (label) {
              case "Frame rate limit": case "Adaptive FPS": case "Late frame handling": case "GPU boost":
              case "Thread priority": case "VSync mode": case "Performance options": case "Using FIFO on this surface":
+diff --git a/nxnative/dm/android/perf_android.c b/nxnative/dm/android/perf_android.c
+index 6d9d3f5..83395fe 100644
+--- a/nxnative/dm/android/perf_android.c
++++ b/nxnative/dm/android/perf_android.c
+@@ -70,6 +70,8 @@ static int64_t perf_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONI
+ #define TURBO_FORCED_GUARD_REARM 0.80f
+ #define TURBO_THERMAL_COOLDOWN_NS 30000000000ll
+ static float g_headroom = -1.0f;   // thermal budget usage in [0, +inf); -1 = unknown (no API, NaN, error, or DM_THERMAL_ADAPT=0)
++static _Atomic float g_sgsr2_thermal = -1.0f;
++float dm_sgsr2_thermal(void) { return atomic_load_explicit(&g_sgsr2_thermal, memory_order_relaxed); }
+ static int64_t g_gpu_mean;   // the GPU's frame time, a running mean over ~16 frames (dm_perf_frame_cost)
+ static int shown_late(void);
+ static int turbo_auto(int on) {
+@@ -450,12 +452,13 @@ static void game_mode_sync(void) {   // presenting thread only: publish cached p
+         LOG("[perf] Android Game Mode: %s", want ? "performance (game's own period)" : "default pacing policy");
+     }
+ }
+-static int64_t work_pct(int q) {   // the q-th percentile of the last 64 frames' work
+-    int n = g_nwork < 64 ? g_nwork : 64; if (n < 16) return 0;
+-    int64_t v[64]; memcpy(v, g_work_hist, sizeof(int64_t) * (size_t)n);
++static int64_t window_pct(const int64_t *samples, int n, int q) {
++    if (n < 16) return 0;
++    int64_t v[64]; memcpy(v, samples, sizeof(int64_t) * (size_t)n);
+     for (int i = 1; i < n; i++) { int64_t x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
+     return v[(n * q) / 100];
+ }
++static int64_t work_pct(int q) { return window_pct(g_work_hist, g_nwork < 64 ? g_nwork : 64, q); }
+ static int64_t work_p95(void) { return work_pct(95); }
+ // The ceiling of the steps (gfx_vk_present.c dm_fps_ceiling: the profile's fps_ceiling, 30 or 0 for none) holds presentation at 30 fps whatever interval the game asks for.
+ // Cardfight!! Vanguard Dear Days 2 presents at interval 1 (60 fps on the Switch) and steps by the time that really passed: its boot screens changed every 3.0 s at 60 and at
+@@ -627,6 +630,7 @@ static void thermal_sample(int64_t now) {
+     if (!g_thermal || now - last < 1000000000ll) return;
+     last = now;
+     float h = TH.headroom(g_thermal, 10);
++    atomic_store_explicit(&g_sgsr2_thermal, isfinite(h) ? h : -1.0f, memory_order_relaxed);
+     g_headroom = (isfinite(h) && h >= 0.0f) ? h : -1.0f;   // NaN or negative error reads as unknown; >1.0 is valid severe throttling
+ }
+ // Called on the presenting thread right before a present; period in seconds (1/60, 1/30, ...).
+@@ -647,10 +651,21 @@ void dm_perf_frame(double period) {
+     thermal_sample(t);
+     hint_init(p);
+     { static unsigned n; if (++n % 60 == 0) gpu_turbo(); }
+-    static int64_t last_reset_ns;
++    static int64_t last_reset_ns, cpu_span[64];
++    static unsigned span_index, span_count;
++    static int measure_cpu = -1;
++    if (measure_cpu < 0) {
++        const char *e = getenv("DM_VK_SGSR2_CPU_TIMING");
++        measure_cpu = e && !strcmp(e, "1");
++    }
+     if (g_work_start) {   // (a longer span: the game was held, by the pause menu or the background)
+         int64_t w = g_prev_present ? t - g_prev_present - g_pace : t - g_work_start;
+         int64_t pq = g_prev_present ? g_pq : 0, pace = g_step > 0 ? pq : 0;   // (t - g_work_start starts after the wait already)
++        // Present-thread wall span after pacing and present-queue wait. Includes other waits.
++        if (measure_cpu && w > 0 && w < 250000000 && pq >= 0 && pq <= w) {
++            cpu_span[span_index++ % 64] = w - pq;
++            if (span_count < 64) ++span_count;
++        } else if (w >= 250000000) span_count = span_index = 0;
+         if (w > 0 && w < 250000000) { adapt_frame(w - pace > 0 ? w - pace : 0, t); if (g_hint) hint_report(w, pq, pace, t, g_hint_target); }
+         else if (w >= 250000000 && g_hint && H.reset && t - last_reset_ns > 2000000000ll) {
+             last_reset_ns = t; H.reset(g_hint, true, true, "resume after stall/pause");
+@@ -675,10 +690,15 @@ void dm_perf_frame(double period) {
+                 double b = 0, o = 0, c = 0; int s = 0; vk_fg_stats(&b, &o, &c, &s);
+                 snprintf(fg_x, sizeof fg_x, ", fg base=%.1f out=%.1f cost=%.1f ms%s", b, o, c, s ? " (suspended)" : "");
+             }
+-            LOG("[pace] %.1f fps (itv 1v=%u 2v=%u 3v+=%u), work p50=%.1f/p90=%.1f/p95=%.1f ms, GPU=%.1f ms, late=%d/64, fg=%s%s, thermal=%.2f",
++            char span[96] = "";
++            if (measure_cpu && span_count >= 16)
++                snprintf(span, sizeof span, ", cpu_span p50=%.2f/p95=%.2f ms (n=%u)",
++                         window_pct(cpu_span, (int)span_count, 50) / 1e6,
++                         window_pct(cpu_span, (int)span_count, 95) / 1e6, span_count);
++            LOG("[pace] %.1f fps (itv 1v=%u 2v=%u 3v+=%u), work p50=%.1f/p90=%.1f/p95=%.1f ms, GPU=%.1f ms, late=%d/64, fg=%s%s, thermal=%.2f%s",
+                 secs > 0 ? pace_n / secs : 0.0, pace_i1, pace_i2, pace_i3,
+                 work_pct(50) / 1e6, work_pct(90) / 1e6, work_p95() / 1e6,
+-                g_gpu_mean / 1e6, shown_late(), fg_s, fg_x, (double)g_headroom);
++                g_gpu_mean / 1e6, shown_late(), fg_s, fg_x, (double)g_headroom, span);
+             pace_t0 = t; pace_n = pace_i1 = pace_i2 = pace_i3 = 0;
+         }
+     }
 diff --git a/nxnative/dm/android/shaders/sgsr2_activate.comp b/nxnative/dm/android/shaders/sgsr2_activate.comp
 new file mode 100644
 index 0000000..5c40a0b
@@ -2657,7 +2773,7 @@ index 0000000..d001c85
 +}
 diff --git a/nxnative/dm/android/shaders/sgsr2_convert2.comp b/nxnative/dm/android/shaders/sgsr2_convert2.comp
 new file mode 100644
-index 0000000..ead0185
+index 0000000..7d9a942
 --- /dev/null
 +++ b/nxnative/dm/android/shaders/sgsr2_convert2.comp
 @@ -0,0 +1,133 @@
@@ -2681,7 +2797,7 @@ index 0000000..ead0185
 +    return dv;
 +}
 +
-+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++layout(local_size_x = 8, local_size_x_id = 0, local_size_y = 8, local_size_y_id = 1, local_size_z = 1) in;
 +
 +layout(set = 0, binding = 1) uniform highp sampler2D InputOpaqueColor;
 +layout(set = 0, binding = 2) uniform highp sampler2D InputColor;
@@ -3371,7 +3487,7 @@ index 0000000..8c0218c
 +}
 diff --git a/nxnative/dm/android/shaders/sgsr2_upscale2.comp b/nxnative/dm/android/shaders/sgsr2_upscale2.comp
 new file mode 100644
-index 0000000..406e119
+index 0000000..b4b6b7a
 --- /dev/null
 +++ b/nxnative/dm/android/shaders/sgsr2_upscale2.comp
 @@ -0,0 +1,350 @@
@@ -3408,7 +3524,7 @@ index 0000000..406e119
 +	return samplecolor;
 +}
 +
-+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++layout(local_size_x = 8, local_size_x_id = 0, local_size_y = 8, local_size_y_id = 1, local_size_z = 1) in;
 +
 +layout(set = 0, binding = 1) uniform highp sampler2D PrevHistoryOutput;
 +layout(set = 0, binding = 2) uniform highp sampler2D MotionDepthClipAlphaBuffer;

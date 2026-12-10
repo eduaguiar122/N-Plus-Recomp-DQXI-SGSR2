@@ -43,6 +43,8 @@ def run(binary, scene, motion):
     reference = [c/255 for y in range(2*h) for x in range(2*w)
                  for c in signal((x+0.5)/2, (y+0.5)/2, n-1, motion)[0]]
     cases = {'3cs': {}, '2cs': {'VARIANT': '2cs'}, 'residual': {'RESIDUAL': '1'},
+             '16x16': {'VARIANT': '2cs', 'GROUP': '16x16'},
+             '32x8': {'VARIANT': '2cs', 'GROUP': '32x8'}, 'thermal': {'VARIANT': 'thermal'},
              'rcas': {'SHARP': '0.5'}, 'rcas16': {'SHARP': '0.5', 'RCAS_FP16': '1'}}
     outputs = {}
     for label, options in cases.items():
@@ -54,6 +56,9 @@ def run(binary, scene, motion):
         marker = {'2cs': 'experimental 2cs ready', 'rcas16': 'rcas16 pass compiled'}.get(label)
         if marker and marker not in proc.stderr:
             raise RuntimeError(f'{label} unavailable on this Vulkan device')
+        if label == 'thermal':
+            switches = [line.split('selected ')[1] for line in proc.stderr.splitlines() if 'selected ' in line]
+            assert switches == ['2cs', '3cs', '2cs'], switches
         values = array('f', (scene/f'out_{n-1:03}.f32').read_bytes())
         rgb = [v for i,v in enumerate(values) if i % 4 != 3]
         assert len(rgb) == len(reference) and all(map(math.isfinite,rgb))
@@ -63,6 +68,7 @@ def run(binary, scene, motion):
         print(f'{label:8} motion={int(motion)} PSNR ground truth={score:.3f} vs 3cs={delta:.3f} dB')
         assert score > 18, (label, score)
     assert max(abs(a-b) for a,b in zip(outputs['rcas'],outputs['rcas16'])) < 0.005
+    assert outputs['16x16'] == outputs['2cs'] == outputs['32x8']
     if motion:
         assert outputs['residual'] != outputs['3cs'], 'residual never changed a pixel'
     else:

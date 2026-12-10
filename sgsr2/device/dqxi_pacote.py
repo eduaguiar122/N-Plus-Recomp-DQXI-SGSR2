@@ -13,6 +13,7 @@ começa igual à primeira), só a parte nova entra. O zip leva os arquivos compl
 """
 import collections
 import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -40,11 +41,22 @@ def read_lines(path):
         return f.read().splitlines()
 
 
+def kit_file(work, path, directory=False):
+    # Check every component: both a session folder and a permitted filename can be links.
+    root = Path(work)
+    candidate = Path(path)
+    for part in candidate.relative_to(root).parts:
+        root = root / part
+        if root.is_symlink():
+            return False
+    return candidate.is_dir() if directory else candidate.is_file()
+
+
 def sessions(work):
     d = os.path.join(work, 'logs')
-    if not os.path.isdir(d):
+    if not kit_file(work, d, directory=True):
         return []
-    return sorted(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)) and re.fullmatch(r'[0-9-]+', n))
+    return sorted(n for n in os.listdir(d) if kit_file(work, os.path.join(d, n), directory=True) and re.fullmatch(r'[0-9-]+', n))
 
 
 def summary(lines):
@@ -91,8 +103,8 @@ def build(work, txt, zpath, rev=''):
     prev = None   # (sessão, linhas) da última cópia incluída
     for name in names:
         d = os.path.join(work, 'logs', name)
-        logf = os.path.join(d, 'log.txt') if os.path.exists(os.path.join(d, 'log.txt')) else os.path.join(d, 'log.prev.txt')
-        if not os.path.exists(logf):
+        logf = os.path.join(d, 'log.txt') if kit_file(work, os.path.join(d, 'log.txt')) else os.path.join(d, 'log.prev.txt')
+        if not kit_file(work, logf):
             continue
         lines = read_lines(logf)
         out += ['=' * 100, f'SESSÃO {name} ({os.path.basename(logf)}, {len(lines)} linhas)', '-- resumo']
@@ -112,20 +124,20 @@ def build(work, txt, zpath, rev=''):
         out.append('')
         prev = (name, lines)
     bench = os.path.join(work, 'bench')
-    if os.path.isdir(bench):
+    if kit_file(work, bench, directory=True):
         for name in sorted(os.listdir(bench)):
             d = os.path.join(bench, name)
-            if not os.path.isdir(d):
+            if not kit_file(work, d, directory=True):
                 continue
             out += ['=' * 100, f'MEDIÇÃO {name}']
             for f in ('resultado.txt', 'config.txt', 'amostras.tsv'):
                 p = os.path.join(d, f)
-                if os.path.exists(p):
+                if kit_file(work, p):
                     out += [f'-- {f}'] + read_lines(p)
             out.append('')
-        if os.path.exists(os.path.join(bench, 'matriz.tsv')):
+        if kit_file(work, os.path.join(bench, 'matriz.tsv')):
             out += ['=' * 100, 'MATRIZ (bench/matriz.tsv)'] + read_lines(os.path.join(bench, 'matriz.tsv'))
-    if not names and not os.path.isdir(bench):
+    if not names and not kit_file(work, bench, directory=True):
         out.append('(nenhum log: rode antes  bash dqxi_sgsr2.sh log  depois de jogar)')
     with open(txt + '.partial', 'w', encoding='utf-8') as f:
         f.write('\n'.join(out) + '\n')
@@ -136,15 +148,15 @@ def build(work, txt, zpath, rev=''):
         for name in names:
             for f in LOG_FILES:
                 p = os.path.join(work, 'logs', name, f)
-                if os.path.isfile(p):
+                if kit_file(work, p):
                     z.write(p, f'logs/{name}/{f}'); count += 1
-        if os.path.isdir(bench):
+        if kit_file(work, bench, directory=True):
             for name in sorted(os.listdir(bench)):
                 for f in BENCH_FILES:
                     p = os.path.join(bench, name, f)
-                    if os.path.isfile(p):
+                    if kit_file(work, p):
                         z.write(p, f'bench/{name}/{f}'); count += 1
-            if os.path.isfile(os.path.join(bench, 'matriz.tsv')):
+            if kit_file(work, os.path.join(bench, 'matriz.tsv')):
                 z.write(os.path.join(bench, 'matriz.tsv'), 'bench/matriz.tsv'); count += 1
         z.writestr('LEIA-ME.txt', __doc__)
     os.replace(zpath + '.partial', zpath)

@@ -40,3 +40,5 @@ COMPROVADO_TESTE — PSNR no RGB linear numérico das entradas sintéticas (pico
 | 3CS + RCAS 50% de precisão mista | 27,943 | 25,982 | 39,165 |
 
 INFERIDO — A perda de 5,51 dB no caso móvel desaconselha adotar automaticamente o 2CS quando o telefone esquenta. Um ganho de 0,18 dB com o residual nesta textura não demonstra ganho em rostos, oclusão ou partículas. A nitidez altera a distribuição de contraste, inclusive quando piora o PSNR. Comparar também o movimento em A/B cego no aparelho.
+
+COMPROVADO_TESTE — As especializações 2CS 16×16 e 32×8 produziram o mesmo RGB do 8×8 nos dois cenários, inclusive nos grupos parciais. A política experimental entrou em 2CS a 0,86, ficou em 2CS a 0,80 e 0,76, saiu a 0,74 e voltou a 0,89. O harness verificou a sequência de transições; o sensor foi simulado. O modo de diagnóstico usa 3CS e a troca de variante invalida o histórico. [Sequências e critérios](../../tests/lavapipe/images.py#L45)

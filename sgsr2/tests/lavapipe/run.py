@@ -32,6 +32,11 @@ def main(lab, engine, glslc, output):
     header = harness / 'gfx_vk.h'
     header.write_text(replace_once(header.read_text(), 'VkPhysicalDeviceProperties props;',
                                    'VkBool32 sgsr2_float16; VkPhysicalDeviceProperties props;'))
+    shim = harness / 'shim.c'
+    with shim.open('a') as stream:
+        stream.write('\n#include <stdlib.h>\nfloat dm_sgsr2_thermal(void) {\n'
+                     '    static unsigned i; const float h[] = {-1, .84f, .86f, .80f, .76f, .74f, .83f, .89f};\n'
+                     '    return h[i++ % 8];\n}\n')
     runner = harness / 'run.sh'
     runner.write_text(replace_once(runner.read_text(), 'convert activate upscale rcas;',
                                    'convert activate upscale rcas convert2 upscale2 rcas16;'))
