@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - dqxi/sgsr2-debuggable
+      - codex/vetores-sgsr2-2026-12
     paths:
       - .github/workflows/sgsr2-engine.yml
       - sgsr2/patches/nplus-3.7.6-sgsr2.patch
