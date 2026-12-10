@@ -192,3 +192,7 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | Censo dos vetores no aparelho (10/12, motor `.5`, SGSR 2 ligado, cena 1600x900 dinâmica): 189 passes em 3 quadros, com o formato de todos os alvos; nenhum alvo R16G16 em nenhuma posição; o base pass tem 6 alvos (B10G11R11F, A2B10G10R10, 4× BGRA8). As variáveis de console mostram motion blur 1/1, sobrescrita da intensidade -1, FXAA (1), jitter só com TemporalAA (2), `r.TemporalAASamples` 8 e o passe de velocidade paralelo compilado (nomes deduzidos do texto de ajuda) | COMPROVADO_DEVICE (ausência de velocidade; valores); nomes INFERIDO | [VETORES_RESULTADO.md](reports/2026-12-10/VETORES_RESULTADO.md); dados brutos no laboratório privado (`work/dqxi-vetores-2026-12-10`). Auditoria pedida: [PROMPT-CODEX-VETORES-SGSR2.md](handoff/2026-12-10/PROMPT-CODEX-VETORES-SGSR2.md) |
 
 [Relatório, fontes, testes e comandos](reports/2026-12-10/CODEX_DEEP_AUDIT.md)
+
+## Vetores e identidade de desenhos, revisão .6
+
+COMPROVADO_DEVICE — O censo .5 abrangia todos os slots em 189 passes, sem alvo R16G16 na configuração capturada. COMPROVADO_TESTE — 3CS e 2CS interpretaram corretamente deslocamentos nativos sintéticos, inclusive zero escrito e sentinela de câmera. PENDENTE — Cobertura dos shaders cozidos, medição dos pares da sonda .6 e prova de movimento no jogo. [Matriz, comparação da UE e protocolo](reports/2026-12-10/VETORES_SGSR2_COMPLETO.md)
