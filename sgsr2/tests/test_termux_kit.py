@@ -43,6 +43,7 @@ if a[0] == 'pull':
 if a[0] == 'push': shutil.copy(a[1], rw(a[2])); sys.exit(0)
 if a[0] == 'uninstall': open(F + '/UNINSTALLED', 'w').close(); sys.exit(0)
 if a[0] == 'logcat':
+    if os.path.exists(F + '/logcat.txt'): sys.stdout.write(open(F + '/logcat.txt').read()); sys.exit(0)   # a whole phone's logcat
     print('12-09 20:00:00.000  4242  4250 I dmhost  : [vk] SGSR2: on (hook nplus-3.7.6-2026-12-09.3, x)')
     if os.path.exists(F + '/gfxr_layer'): print('12-10 12:00:00.000  4242  4250 I gfxrecon: Initializing GFXReconstruct capture layer')
     sys.exit(0)
@@ -406,6 +407,8 @@ class TermuxKit(unittest.TestCase):
                                                      'gpu_debug_layer_app': 'com.lunarg.gfxreconstruct.replay'})
         p = json.loads(read(props))
         self.assertEqual(p['debug.gfxrecon.capture_file'], self.files + '/captura.gfxr')
+        self.assertEqual(p['debug.gfxrecon.memory_tracking_mode'], 'userfaultfd')   # N+ has its own SIGSEGV handler (page_guard clashes)
+        self.assertEqual(p['debug.gfxrecon.log_file'], self.files + '/gfxr-log.txt')
         self.assertEqual(p['debug.gfxrecon.capture_android_trigger'], 'false')
         self.assertEqual(p['debug.gfxrecon.capture_trigger_frames'], '2')
         backup = os.path.join(self.home, 'dqxi-sgsr2', 'backup')
@@ -419,6 +422,7 @@ class TermuxKit(unittest.TestCase):
         r = self.run_kit('gfxr-capturar', '60', ok=False)   # the layer did not load in the game: said, never silent
         self.assertIn('não mostra a camada', r.stderr)
         self.assertIn('nenhuma captura saiu', r.stderr)
+        self.assertIn('A camada carregou dentro do jogo: não aparece', r.stdout)   # and the diagnosis is kept for the pacote
         self.assertEqual(json.loads(read(props))['debug.gfxrecon.capture_android_trigger'], 'false')
         open(os.path.join(self.root, 'gfxr_layer'), 'w').close()
         r = self.run_kit('gfxr-capturar', '60')
@@ -431,10 +435,40 @@ class TermuxKit(unittest.TestCase):
 
         self.run_kit('gfxr-desligar', ok=False)   # never while the game runs
         os.unlink(os.path.join(self.root, 'game_open'))
+        # the attempt left a crash in the logcat (with other apps' lines around it) and the layer's own log in the game's folder
+        with open(os.path.join(self.root, 'logcat.txt'), 'w') as f:
+            f.write('12-10 12:00:00.100  1500  1600 I ActivityManager: Start proc 4242:%s/u0a345 for top-activity\n'
+                    '12-10 12:00:00.200  9000  9001 I chatty  : another app, private 5511999999999\n'
+                    '12-10 12:00:00.400  4242  4300 I gfxrecon: Initializing GFXReconstruct capture layer\n'
+                    '12-10 12:00:01.000  4242  4310 F libc    : Fatal signal 11 (SIGSEGV), code 2, fault addr 0x7a00000000 in tid 4310 (dm-vk), pid 4242 (%s)\n'
+                    '12-10 12:00:01.200  1500  1600 I ActivityManager: Process %s (pid 4242) has died: fg  TOP\n' % (PKG, PKG, PKG))
+        with open(os.path.join(self.files, 'gfxr-log.txt'), 'w') as f:
+            f.write('[gfxrecon] INFO - Initializing GFXReconstruct capture layer\n[gfxrecon] ERROR - userfaultfd: operation not permitted\n')
         r = self.run_kit('gfxr-desligar')
         self.assertIn('de volta ao que eram antes', r.stdout)
+        self.assertIn('Fatal signal 11', r.stdout)
+        self.assertIn('userfaultfd: operation not permitted', r.stdout)
         self.assertEqual(json.loads(read(settings)), {'enable_gpu_debug_layers': '0'})
         self.assertTrue(all(v == '' for v in json.loads(read(props)).values()))
+        self.run_kit('gfxr-diagnostico')
+        gdir = os.path.join(self.home, 'dqxi-sgsr2', 'gfxr')
+        diags = sorted(n for n in os.listdir(gdir) if n[0].isdigit())   # (the folder also keeps the app's APK)
+        self.assertEqual(len(diags), 4, diags)   # failed capture, capture, desligar, diagnostico
+        last = os.path.join(gdir, diags[-1])
+        self.assertEqual(sorted(os.listdir(last)), ['gfxr-log.txt', 'log-jogo-fim.txt', 'logcat-filtrado.txt', 'resumo.txt'])
+        self.assertNotIn('5511999999999', read(os.path.join(last, 'logcat-filtrado.txt')))
+        os.makedirs(downloads, exist_ok=True)
+        self.run_kit('pacote')
+        txt = [n for n in os.listdir(downloads) if n.startswith('dqxi-logs-') and n.endswith('.txt')][0]
+        text = read(os.path.join(downloads, txt))
+        self.assertIn('CAPTURA GFXR (diagnóstico) ' + diags[-1], text)
+        self.assertIn('userfaultfd: operation not permitted', text)
+        self.assertNotIn('5511999999999', text)
+        zname = [n for n in os.listdir(downloads) if n.startswith('dqxi-logs-') and n.endswith('.zip')][0]
+        with zipfile.ZipFile(os.path.join(downloads, zname)) as z:
+            names = z.namelist()
+        self.assertIn('gfxr/%s/logcat-filtrado.txt' % diags[-1], names)
+        self.assertFalse(any(n.endswith('.gfxr') for n in names))
 
         self.run_kit('gfxr-ligar')
         with open(os.path.join(backup, 'gpu-settings-original.txt'), 'a') as f:

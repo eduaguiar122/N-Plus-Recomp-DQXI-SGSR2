@@ -47,6 +47,7 @@
 #   gfxr-instalar [zip]            instala o app oficial do GFXReconstruct (traz a camada de captura Vulkan) do .zip Android baixado
 #   gfxr-ligar | gfxr-desligar     liga a camada só para o jogo (guarda antes as 4 configurações gpu_debug do Android) / devolve tudo
 #   gfxr-capturar [segundos]       com o jogo ABERTO: captura 2 quadros num .gfxr na pasta do jogo (fica no celular)
+#   gfxr-diagnostico               o que o Android, a camada e o motor disseram (o gfxr-desligar também guarda), para o pacote
 #
 # Variáveis: DQXI_PKG (padrão org.nx2a.dragonquestxide.mobile.test), DQXI_MODEL (SM_S928B), DQXI_SGSR2_DIR (~/dqxi-sgsr2),
 #            DQXI_CONFIRMAR=sim (pula a pergunta antes de instalar), DQXI_ALLOW_UNKNOWN_SOURCE=1 (aceita em preparar um motor original
@@ -597,7 +598,22 @@ cmd_vetores_relatorio() {
 GFXR_APP='com.lunarg.gfxreconstruct.replay'
 GFXR_LAYER='VK_LAYER_LUNARG_gfxreconstruct'
 GFXR_KEYS='enable_gpu_debug_layers gpu_debug_app gpu_debug_layers gpu_debug_layer_app'
-GFXR_PROPS='debug.gfxrecon.capture_file debug.gfxrecon.capture_android_trigger debug.gfxrecon.capture_trigger_frames debug.gfxrecon.capture_file_timestamp'
+GFXR_PROPS='debug.gfxrecon.capture_file debug.gfxrecon.capture_android_trigger debug.gfxrecon.capture_trigger_frames debug.gfxrecon.capture_file_timestamp
+  debug.gfxrecon.memory_tracking_mode debug.gfxrecon.log_file debug.gfxrecon.log_file_create_new debug.gfxrecon.log_file_flush_after_write'
+# Rastreio de memória "userfaultfd": o padrão da camada ("page_guard") pega as escritas com um tratador de SIGSEGV, e o N+ instala o dele
+# (host/crash.c, crash_install) e encerra o jogo em qualquer falha que os seus ganchos não reconheçam: o manual do GFXReconstruct indica
+# userfaultfd para apps com tratador próprio. A camada escreve o seu log em gfxr-log.txt na pasta do jogo (lido pelo diagnóstico)
+
+gfxr_diag() {   # o que o Android, a camada e o motor disseram: ~/dqxi-sgsr2/gfxr/<data>/ (entra no pacote; sem linhas de outros apps)
+  local d t; d="$WORK/gfxr/$(stamp)"; t="$(mktemp -d)"; TMPDIRS+=("$t"); mkdir -p "$d"
+  adb -s "$SERIAL" logcat -d -v threadtime -b main,system,crash 2>/dev/null | tr -d '\r' > "$t/logcat.txt" || true
+  adb -s "$SERIAL" pull "$REMOTE/gfxr-log.txt" "$t/gfxr-log.txt" >/dev/null 2>&1 || true
+  adb -s "$SERIAL" pull "$REMOTE/log.txt" "$t/log.txt" >/dev/null 2>&1 || true
+  echo "diagnóstico ($d):"
+  python3 -I "$HERE/dqxi_gfxr_diag.py" "$t/logcat.txt" "$t/gfxr-log.txt" "$t/log.txt" "$d" "$PKG" | sed 's/^/  /' || warn "não consegui montar o diagnóstico"
+}
+
+cmd_gfxr_diagnostico() { pick_device; gfxr_diag; echo "Para mandar:  bash dqxi_sgsr2.sh pacote"; }
 
 cmd_gfxr_instalar() {   # tira tools/replay-debug.apk do .zip Android oficial (Downloads), confere o pacote e a camada arm64, instala com confirmação
   local zip="${1:-}"
@@ -637,9 +653,11 @@ cmd_gfxr_ligar() {   # guarda as 4 chaves gpu_debug (backup com hash), liga a ca
   fi
   sh_dev "settings put global enable_gpu_debug_layers 1; settings put global gpu_debug_app $PKG; settings put global gpu_debug_layers $GFXR_LAYER; settings put global gpu_debug_layer_app $GFXR_APP"
   sh_dev "setprop debug.gfxrecon.capture_file '$REMOTE/captura.gfxr'; setprop debug.gfxrecon.capture_android_trigger false; setprop debug.gfxrecon.capture_trigger_frames 2; setprop debug.gfxrecon.capture_file_timestamp true"
+  sh_dev "rm -f '$REMOTE/gfxr-log.txt'; setprop debug.gfxrecon.memory_tracking_mode userfaultfd; setprop debug.gfxrecon.log_file '$REMOTE/gfxr-log.txt'; setprop debug.gfxrecon.log_file_create_new false; setprop debug.gfxrecon.log_file_flush_after_write true"
   [[ "$(sh_dev "settings get global gpu_debug_app")" == "$PKG" && "$(sh_dev "settings get global gpu_debug_layers")" == "$GFXR_LAYER" ]] || fail "o Android não guardou as configurações; rode  gfxr-desligar"
   echo "camada de captura ligada só para o jogo (backup: $b)."
   echo "Agora: abra o jogo, carregue o save, vá a um lugar com gente andando e rode:  gfxr-capturar"
+  echo "Se o jogo não abrir: feche-o e rode  gfxr-desligar  (devolve tudo e guarda o diagnóstico), depois  pacote"
 }
 
 cmd_gfxr_capturar() {   # puxa o gatilho (2 quadros), espera o arquivo parar de crescer; a captura fica no celular
@@ -665,7 +683,8 @@ cmd_gfxr_capturar() {   # puxa o gatilho (2 quadros), espera o arquivo parar de 
     last="$size"; (( same >= 2 )) && break
   done
   sh_dev "setprop debug.gfxrecon.capture_android_trigger false"
-  [[ -n "$f" ]] || fail "nenhuma captura saiu em ${secs} s (a camada não carregou ou o jogo não voltou à tela). Rode  gfxr-desligar  com o jogo fechado"
+  gfxr_diag
+  [[ -n "$f" ]] || fail "nenhuma captura saiu em ${secs} s (a camada não carregou ou o jogo não voltou à tela). Feche o jogo e rode  gfxr-desligar , depois  pacote"
   echo "captura: $REMOTE/$f  ($(( ${size:-0} / 1048576 )) MiB). Ela tem texturas e shaders do jogo: fica no celular, nunca em lugar público."
   echo "Depois: feche o jogo e rode  gfxr-desligar"
 }
@@ -675,6 +694,7 @@ cmd_gfxr_desligar() {   # devolve as 4 chaves gpu_debug ao estado de antes (do b
   local b="$WORK/backup/gpu-settings-original.txt" k v
   [[ -f "$b" ]] || fail "nenhum backup das configurações em $WORK/backup (o gfxr-ligar nunca rodou neste celular?)"
   (cd "$WORK/backup" && sha256sum -c gpu-settings-original.txt.sha256 >/dev/null) || fail "o backup $b não confere com o hash salvo"
+  gfxr_diag   # antes de desligar: o que a tentativa deixou no logcat e no log da camada
   while IFS='=' read -r k v; do
     [[ " $GFXR_KEYS " == *" $k "* ]] || continue
     [[ "$v" =~ ^[A-Za-z0-9._:-]*$ ]] || fail "valor inesperado no backup para $k"
@@ -730,7 +750,7 @@ cmd_pacote() {   # os logs dos testes num .txt e num .zip em Downloads (só logs
   local dl
   for dl in "$HOME/storage/downloads" "$HOME/storage/shared/Download" ''; do [[ -n "$dl" && -d "$dl" ]] && break; done
   [[ -n "$dl" ]] || fail "não achei a pasta Downloads: rode  termux-setup-storage  e permita o acesso"
-  [[ -d "$WORK/logs" || -d "$WORK/bench" || -d "$WORK/vetores" ]] || fail "nenhum log ainda: depois de jogar, rode  bash dqxi_sgsr2.sh log"
+  [[ -d "$WORK/logs" || -d "$WORK/bench" || -d "$WORK/vetores" || -d "$WORK/gfxr" ]] || fail "nenhum log ainda: depois de jogar, rode  bash dqxi_sgsr2.sh log"
   local s rev; s="$(stamp)"; rev="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || true)"
   python3 -I "$HERE/dqxi_pacote.py" "$WORK" "$dl/dqxi-logs-$s.txt" "$dl/dqxi-logs-$s.zip" "$rev" || fail "não consegui montar o pacote"
   echo "em Downloads:"
@@ -797,5 +817,6 @@ case "${1:-}" in
   gfxr-ligar) cmd_gfxr_ligar ;;
   gfxr-capturar) shift; cmd_gfxr_capturar "$@" ;;
   gfxr-desligar) cmd_gfxr_desligar ;;
+  gfxr-diagnostico) cmd_gfxr_diagnostico ;;
   *) sed -n '2,/^$/ { /^$/q; /^#/p; }' "$0"; exit 1 ;;
 esac

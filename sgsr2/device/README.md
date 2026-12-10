@@ -12,6 +12,7 @@ por Wi-Fi do próprio aparelho. Não precisa de PC nem de root.
 | `dqxi_bench_parse.py` | Leitor do log da medição (`bench`) |
 | `dqxi_pacote.py` | Junta os logs e medições num `.txt` e num `.zip` em Downloads (`pacote`), só os arquivos da lista: nunca a chave, saves, APKs, logcat ou o endereço do adb |
 | `dqxi_vetores.py` | Analisador do censo dos vetores de movimento (`vetores-capturar`, motor rev .5): diz se o jogo grava um alvo de velocidade que o SGSR 2 possa ler |
+| `dqxi_gfxr_diag.py` | Diagnóstico da captura GFXReconstruct (`gfxr-diagnostico`, `gfxr-desligar`): do logcat só as linhas do jogo (gráficos e quedas), o log da camada e um resumo |
 
 ## Instalar o kit
 
@@ -72,7 +73,8 @@ O kit recusa trabalhar com mais de um aparelho. O mesmo celular listado duas vez
 | `vetores-ligar` / `vetores-desligar` | Censo dos vetores de movimento e varredura larga das variáveis de console no `env.txt`, com backup (jogo fechado) | **sim** (`env.txt`) |
 | `vetores-capturar [segundos]`, `vetores-relatorio [pasta]` | Com o jogo aberto: cria `mv_capturar` na pasta do jogo (o motor apaga ao ver), copia o trecho do log e as imagens de 2 canais para `~/dqxi-sgsr2/vetores/<data>` e dá o veredito | só o arquivo de pedido |
 | `gfxr-instalar [zip]` | Tira o `tools/replay-debug.apk` do zip Android oficial do GFXReconstruct (Downloads), confere o pacote `com.lunarg.gfxreconstruct.replay` e a camada arm64, pede confirmação, `adb install -g -t -r` | **sim** (um app separado; o jogo não muda) |
-| `gfxr-ligar` / `gfxr-desligar` | Com o jogo fechado: guarda as 4 configurações `gpu_debug` do Android (com hash), liga a camada só para o jogo / devolve os valores de antes e limpa as propriedades `debug.gfxrecon.*` | **sim** (configurações de depuração da GPU) |
+| `gfxr-ligar` / `gfxr-desligar` | Com o jogo fechado: guarda as 4 configurações `gpu_debug` do Android (com hash), liga a camada só para o jogo (rastreio de memória `userfaultfd`, que não disputa o tratador de SIGSEGV do N+; log da camada em `gfxr-log.txt`) / guarda o diagnóstico, devolve os valores de antes e limpa as propriedades `debug.gfxrecon.*` | **sim** (configurações de depuração da GPU) |
+| `gfxr-diagnostico` | Guarda em `~/dqxi-sgsr2/gfxr/<data>/` só as linhas do jogo no logcat (`dqxi_gfxr_diag.py`), o log da camada, o fim do log do motor e um resumo (entra no `pacote`) | não |
 | `gfxr-capturar [segundos]` | Com o jogo aberto: puxa o gatilho (2 quadros) e espera o `.gfxr` parar de crescer; a captura fica na pasta do jogo | só as propriedades `debug.gfxrecon.*` |
 | `log`, `bench` | Logs do jogo e medição | não |
 | `pacote` | Junta todos os logs e medições em `Downloads/dqxi-logs-<data>.txt` (relatório para mandar) e `.zip` (arquivos completos) | não (só escreve em Downloads) |

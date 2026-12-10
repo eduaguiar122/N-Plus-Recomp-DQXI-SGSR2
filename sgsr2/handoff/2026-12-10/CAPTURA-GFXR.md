@@ -7,7 +7,20 @@ Vulkan do jogo: passes, shaders, buffers (com as matrizes de câmera de cada des
 O Android só deixa a camada de captura entrar num app *debuggable*. O APK `dqxi-sgsr2-debuggable.apk` já é assim; o
 `identidade` do kit mostra `debuggable` = sim.
 
-**Estado: PENDENTE.** Os comandos foram conferidos num celular simulado (`test_gfxr_cycle`). No S24 Ultra não foram rodados.
+**Estado: PENDENTE.** Os comandos foram conferidos num celular simulado (`test_gfxr_cycle`).
+
+**Primeira tentativa no S24 Ultra (10/12):** com a captura ligada no modo padrão, o jogo não abriu. A causa não foi
+confirmada, porque o kit ainda não guardava o logcat.
+
+- **Suspeita mais forte:** conflito de tratador de SIGSEGV.
+  - O modo padrão de rastrear a memória da camada (`page_guard`) depende de um tratador de SIGSEGV.
+  - O N+ instala o próprio tratador (`host/crash.c`, `crash_install`) e encerra o jogo em qualquer falha que não reconheça.
+  - O manual do GFXReconstruct (*Conflicts With Crash Detection Libraries*) indica o modo `userfaultfd` para esses casos.
+- **O que mudou no kit:**
+  - O `gfxr-ligar` agora usa `userfaultfd` e manda a camada escrever o próprio log em `gfxr-log.txt`, na pasta do jogo.
+  - O `gfxr-desligar` guarda um diagnóstico antes de desfazer tudo: só as linhas do jogo no logcat, o log da camada e o fim do log
+    do motor.
+  - O `pacote` leva esse diagnóstico.
 
 ## Ferramenta
 
@@ -59,10 +72,27 @@ O Android só deixa a camada de captura entrar num app *debuggable*. O APK `dqxi
 8. Mande só o print da tela do Termux. O arquivo `.gfxr` tem texturas e shaders do jogo, então nunca vai para o GitHub, o Drive
    ou o pacote. O app do GFXReconstruct pode ficar instalado (parado, não faz nada) ou ser desinstalado como qualquer app.
 
-Se o jogo fechar sozinho ou não abrir com a captura ligada, rode o passo 7. Tudo volta como era.
+Se o jogo fechar sozinho ou não abrir com a captura ligada:
+
+1. Feche o jogo pela tela de apps recentes. Se o kit disser que o jogo continua aberto, use *Configurações → Apps → DRAGON QUEST
+   XI S → Forçar parada*.
+2. Rode o passo 7. Tudo volta como era, e o kit guarda o diagnóstico em `~/dqxi-sgsr2/gfxr/<data>/`.
+3. Gere o pacote e mande o `.txt` que aparece em Downloads:
+   ```bash
+   bash dqxi_sgsr2.sh pacote
+   ```
+
+Se você já tinha desligado tudo antes de atualizar o kit, rode o comando abaixo assim que puder. Ele guarda o que o Android ainda
+tem no logcat da tentativa:
+```bash
+bash dqxi_sgsr2.sh gfxr-diagnostico
+```
 
 ## O que pode dar errado (honesto)
 
+- **O jogo pode não abrir com a camada.** Foi o que aconteceu na primeira tentativa (veja acima).
+  - Se o modo `userfaultfd` também falhar, o diagnóstico diz em que ponto o jogo parou.
+  - Pode ter sido um sinal do sistema, um erro da camada ou um erro do motor.
 - **A camada pode não carregar.** O N+ carrega o driver Vulkan de um jeito próprio, que pode pular as camadas do Android.
   - Nesse caso o `gfxr-capturar` avisa *o Android não mostra a camada* e termina com *nenhuma captura saiu*.
   - Isso também é uma resposta: mostra que, sem PC, só o censo do nosso motor enxerga o jogo.
