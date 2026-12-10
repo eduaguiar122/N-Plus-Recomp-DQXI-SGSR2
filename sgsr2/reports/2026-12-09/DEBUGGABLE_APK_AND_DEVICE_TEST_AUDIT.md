@@ -491,6 +491,37 @@ O dono rodou `instalar` (jogo fechado, palavra de confirmação digitada). Resul
   APK debuggable, o que derruba a dúvida da seção 11 sobre o Knox.
 - Próximo: `backup-dados`, depois a etapa 3 (`diag-ligar`, SGSR 2 ligado no menu, `log`, `diag-desligar`).
 
+### 12.4 Etapa 3 no Adreno 750 (09/12/2026, `diag-ligar` → jogo ~2 min com SGSR 2 → `log`)
+
+Saída do `log` (COMPROVADO_DEVICE; o `backup-dados` ainda não foi rodado):
+
+| Linha | Valor | Leitura |
+|---|---|---|
+| `SGSR2: on` | 1 | o hook `nplus-3.7.6-2026-12-09.3` ligou |
+| `first frame` | cena 1600x900 (profundidade reverse-Z 1600x900) → 1920x1080; tan(hfov/2) 0,8391, near 3 | o SGSR 2 roda no aparelho |
+| quadros | 6280 pelo SGSR 2; 0 cortes de câmera, 0 mudanças do retângulo, 0 com jitter (Jitter desligado); 6280 com a cor de antes do FXAA (`DM_VK_SGSR2_PRE`) | sem reinício do histórico |
+| upscale do jogo | 6920: 6281 "depth size differs from the colour" + 638 "no View this present" + 1 | as 6281 são o 2º desenho do mesmo shader a cada quadro (800x450), recusado de propósito sem zerar o histórico (teste 4; `sg_skip`); as 638 são telas sem câmera |
+| tempo de GPU (171 quadros, mediana / p95 / máx.) | convert 0,64 / 0,64 / 0,65; activate 1,00 / 1,49 / 5,41; upscale 3,00 / 3,03 / 3,85; RCAS 0,79 / 0,79 / 1,54 ms | **~5,4 ms por quadro (mediana)**, medido com o aparelho aquecido |
+| `SGSR2 ident` | 6602 registros, 6562 com `CHANGED` | o critério "estável" **não** foi atingido como escrito; falta ver se é um papel alternando entre 2–3 imagens (ex.: o alvo final em fila), o que seria esperado |
+| falhas | 0 | |
+| relógio | `counter timestamps: 614.4 MHz` | correção do rev .3 ativa |
+| limite | `t.MaxFPS 30 → 60` | Modo 60 FPS ligado |
+| orçamentos | os do jogo, 33/30/35/28 ms; **preference 0**, alvo 60 | "Resolução dinâmica do jogo" em **Original do jogo** |
+| cena | 1600x900..1600x900 de 1600x900, 100% dos pixels, 0 mudanças em 601 quadros | a resolução nunca baixou |
+
+Relato do dono (REPORTADO): imagem "mais bonita", com serrilhado ainda visível; aquecimento sem o cooler; 60 FPS não se mantiveram (sem
+geração de quadros).
+
+Leitura (INFERIDO a partir das linhas acima e do código do rev .3):
+1. Com a preferência 0 os orçamentos ficam os de 30 FPS. A 60 FPS o jogo não reduz a cena (só reduz quando um quadro passa do orçamento
+   de 33 ms) e perde quadros. É o caso que a opção "Ajustada ao FPS" (preferência 100) do rev .3 trata.
+2. A 100% da cena o SGSR 2 só soma custo (1600x900 → 1920x1080 é 1,2× por eixo): ~5,4 ms de 16,7 ms. Ele só compensa se a cena baixar.
+3. O aquecimento derruba o relógio da GPU, e o tempo do SGSR 2 acima foi medido nessa condição.
+4. Serrilhado com Jitter desligado é esperado: sem deslocamento de subpixel o SGSR 2 não acumula detalhe entre quadros.
+
+Próximo: matriz do `TESTE-60FPS.md` com o cooler (B-60-orig, C-60-ajust, E-60-ajust-sgsr2), resumo dos `res_uid` por papel no
+`sgsr2.txt`, e depois Jitter Halton e nitidez. SGSR 2 "funcional" continua PENDENTE (comparação visual e análise do `CHANGED`).
+
 **Sem a chave original não há instalação por cima.** A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.

@@ -160,6 +160,11 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `preparar-diag` no celular com a chave real | Prova RSA da chave OK; `dqxi-sgsr2-debuggable.apk` `9f2f648c…` (vc 196610, debuggable, motor `c7ffe071…`) e `dqxi-restore.apk` `ff6dac87…` (vc 196611, motor original `3227f755…`), os dois com o signatário `9a2fce8cda3d…` | COMPROVADO_DEVICE |
 | Instalação do APK de diagnóstico | `instalar` no S24 Ultra: instalado por cima com a mesma assinatura e conferido pelo kit (versionCode, hash, DEBUGGABLE) | COMPROVADO_DEVICE |
 | Etapa 2, depuração | `RESULTADO: run-as funciona.` no One UI / Android 17 | COMPROVADO_DEVICE |
+| Etapa 3, SGSR 2 roda no Adreno 750 | `first frame` 1600x900 → 1920x1080; 6280 quadros pelo SGSR 2, 0 falhas, 0 cortes; o 2º desenho de 800x450 a cada quadro fica com o jogo (esperado) | COMPROVADO_DEVICE |
+| Custo do SGSR 2 no Adreno 750 | Medianas convert 0,64 + activate 1,00 + upscale 3,00 + RCAS 0,79 ≈ 5,4 ms por quadro (171 quadros, aparelho aquecido) | COMPROVADO_DEVICE (nessa condição) |
+| `SGSR2 ident` estável | 6602 registros, 6562 `CHANGED`: falta o resumo por papel/`res_uid` | PENDENTE |
+| 60 FPS com SGSR 2 | Não se mantiveram (relato); orçamentos na preferência 0 (os de 30 FPS) e cena sempre 100% (0 mudanças) | REPORTADO / COMPROVADO_DEVICE (linhas do log) |
+| Imagem com SGSR 2 | "Mais bonita, ainda com serrilhado" (Jitter desligado) | REPORTADO |
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
 | Saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE (`backup-dados`) |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
