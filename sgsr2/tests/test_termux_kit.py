@@ -268,7 +268,7 @@ class TermuxKit(unittest.TestCase):
                     'relatorios/identidade-1.txt', 'logs/20261209-195445-498/extra.json'):
             os.makedirs(os.path.dirname(os.path.join(work, rel)), exist_ok=True)
             with open(os.path.join(work, rel), 'w') as f:
-                f.write(secret + ' 192.168.0.145:43597 account@example.com\n')
+                f.write(secret + ' 192.0.2.10:5555 account@example.com\n')
         os.symlink(os.path.join(work, 'chaves/k.json'), os.path.join(work, 'logs/20261209-195445-498/log.prev.txt'))
         os.symlink(os.path.join(work, 'logs/20261209-195445-498'), os.path.join(work, 'logs/20261209-000000-000'))
         r = self.run_kit('pacote')
@@ -285,7 +285,7 @@ class TermuxKit(unittest.TestCase):
         self.assertNotIn('SGSR2 ident: frame_id', text)
         self.assertIn('52.0 fps', text)
         self.assertIn('960x540..960x540', text)
-        for bad in ('424242424242', '192.168.0.145', 'account@example.com'):
+        for bad in ('424242424242', '192.0.2.10', 'account@example.com'):
             self.assertNotIn(bad, text)
         with zipfile.ZipFile(os.path.join(downloads, zips[0])) as z:
             names = sorted(z.namelist())
@@ -293,7 +293,7 @@ class TermuxKit(unittest.TestCase):
         self.assertEqual(names, ['LEIA-ME.txt', 'logs/20261209-191854-046/log.txt', 'logs/20261209-191854-046/sgsr2.txt',
                                  'logs/20261209-195445-498/log.txt', 'logs/20261209-195445-498/sgsr2.txt'])
         self.assertIn(b'SGSR2 ident: frame_id', blob)   # the zip keeps the full files
-        for bad in (b'424242424242', b'192.168.0.145', b'account@example.com'):
+        for bad in (b'424242424242', b'192.0.2.10', b'account@example.com'):
             self.assertNotIn(bad, blob)
 
     def test_estado_lists_new_keys(self):
