@@ -10,7 +10,8 @@ checks run on the real code without a device. What it checks:
   * preference 0 (the default) never writes; 100 at 60 fps halves the game's 30 fps budgets; 85 and 70 lower them further;
   * both copies (game thread, render thread) are written; a value the game sets later becomes the new base;
   * going back to preference 0 puts the game's values back; at 30 fps with preference 100 the values stay the game's;
-  * DM_UE_DYNRES_BUDGET sets the preference at start; DM_UE_CVAR_SCAN=1 logs the console objects around, with their help text.
+  * DM_UE_DYNRES_BUDGET sets the preference at start; DM_UE_CVAR_SCAN=1 logs the console objects around, with their help text;
+  * DM_UE_CVAR_SCAN=2 (rev .5) logs every such object of main's data, writes nothing, and does not run without the data range.
 """
 import os
 import shutil
@@ -133,6 +134,20 @@ int main(void) {
     memcpy(cobj + 8, &hp, 8); memcpy(cobj + 16, &num, 4); memcpy(cobj + 20, &max, 4);
     put64(k_ueb_obj[3] + 0x18, VT_F); put64(k_ueb_obj[3] + 0x20, (uint64_t)(uintptr_t)cobj); put64(k_ueb_obj[3] + 0x28, (uint64_t)(uintptr_t)extra);
     fflush(stdout); ticks(60);
+    // 11. the census of main's data (DM_UE_CVAR_SCAN=2, rev .5): an int object far from the budgets, with its help text; nothing written
+    fresh(); setenv("DM_UE_CVAR_SCAN", "2", 1); objects(VT_F); set_vals(33, 30, 35, 28); g_ueb.lo = IMG_LO; g_ueb.hi = IMG_HI;
+    static uint32_t help2[64]; static uint8_t cobj2[0x80]; static int32_t mbq[2] = {3, 3};
+    const char *msg2 = "Defines the motion blur method (test)"; size_t ln2 = strlen(msg2);
+    for (size_t i = 0; i < ln2; i++) help2[i] = (uint32_t)msg2[i];
+    uint64_t hp2 = (uint64_t)(uintptr_t)help2; int32_t num2 = (int32_t)ln2 + 1, max2 = 64;
+    memcpy(cobj2 + 8, &hp2, 8); memcpy(cobj2 + 16, &num2, 4); memcpy(cobj2 + 20, &max2, 4);
+    put64(0x84ec100, VT_I); put64(0x84ec108, (uint64_t)(uintptr_t)cobj2); put64(0x84ec110, (uint64_t)(uintptr_t)mbq);
+    fflush(stdout); ticks(60);
+    if (g_writes) { printf("FAIL 11: %d writes in the census\n", g_writes); fails++; }
+    // 12. the census without main's data range: refused, nothing read or written
+    fresh(); setenv("DM_UE_CVAR_SCAN", "2", 1); objects(VT_F); set_vals(33, 30, 35, 28);
+    fflush(stdout); ticks(60);
+    if (g_writes) { printf("FAIL 12: %d writes\n", g_writes); fails++; }
     printf("RESULT %s\n", fails ? "FAIL" : "OK");
     return fails != 0;
 }
@@ -166,6 +181,9 @@ class UeBudgetTest(unittest.TestCase):
             self.assertIn('has vtable', r.stdout)   # case 8's refusal line
             self.assertIn('"Minimum screen percentage (test)"', r.stdout)
             self.assertIn('main+0x84ece28: float 80 / 80', r.stdout)
+            self.assertIn('main: cvar main+0x84ec100: int 3 / 3 "Defines the motion blur method (test)"', r.stdout)
+            self.assertIn('main: console variable census: 6 float or int objects in main+0x84ec000..+0x8528000 (0 bytes unreadable', r.stdout)
+            self.assertIn("main's data range unknown", r.stdout)
 
 
 if __name__ == '__main__':

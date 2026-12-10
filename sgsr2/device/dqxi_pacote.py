@@ -3,9 +3,10 @@
 
 uso: dqxi_pacote.py <pasta do kit (~/dqxi-sgsr2)> <relatorio.txt> <logs.zip> [revisão do kit]
 
-Só lê ~/dqxi-sgsr2/logs/<data>/ e ~/dqxi-sgsr2/bench/, e só arquivos com os nomes da lista abaixo (os que o kit grava ali com o log
-do jogo e as medições). Nunca entra: a chave, os APKs, os backups da pasta privada (saves), o motor, os relatórios de identidade
-(têm o endereço do adb) e o logcat (tem linhas de outros apps).
+Só lê ~/dqxi-sgsr2/logs/<data>/, ~/dqxi-sgsr2/bench/ e ~/dqxi-sgsr2/vetores/<data>/, e só arquivos com os nomes das listas abaixo
+(os que o kit grava ali com o log do jogo, as medições e o relatório do censo de vetores). Nunca entra: a chave, os APKs, os backups
+da pasta privada (saves), o motor, os relatórios de identidade (têm o endereço do adb), o logcat (tem linhas de outros apps) e as
+imagens que o censo de vetores copia (pass_NN.ppm/.f32: ficam só no aparelho).
 
 O relatório de texto traz, por sessão: o resumo do `log`, os registros "SGSR2 ident" resumidos por papel e res_uid (são um por
 quadro, por isso só o resumo) e o log.txt inteiro sem essas linhas. Quando duas cópias são da mesma sessão do jogo (a segunda
@@ -20,6 +21,7 @@ import time
 import zipfile
 
 LOG_FILES = ('log.txt', 'log.prev.txt', 'sgsr2.txt', 'fps-resolucao.txt')
+VETORES_FILES = ('relatorio.txt', 'censo-cvars.txt', 'log.txt')   # nunca as imagens pass_NN.ppm / .f32
 BENCH_FILES = ('resultado.txt', 'config.txt', 'amostras.tsv', 'log-trecho.txt', 'memoria-inicio.txt', 'memoria-fim.txt')
 MAX_BODY_LINES = 40000   # por sessão no texto (o zip leva tudo)
 RE_IDENT = re.compile(r'SGSR2 ident: .*?role (\w+) res_uid (\d+)')
@@ -137,7 +139,20 @@ def build(work, txt, zpath, rev=''):
             out.append('')
         if kit_file(work, os.path.join(bench, 'matriz.tsv')):
             out += ['=' * 100, 'MATRIZ (bench/matriz.tsv)'] + read_lines(os.path.join(bench, 'matriz.tsv'))
-    if not names and not kit_file(work, bench, directory=True):
+    vet = os.path.join(work, 'vetores')
+    caps = []
+    if kit_file(work, vet, directory=True):
+        caps = sorted(n for n in os.listdir(vet) if re.fullmatch(r'[0-9-]+', n) and kit_file(work, os.path.join(vet, n), directory=True))
+    for name in caps:
+        out += ['=' * 100, f'VETORES DE MOVIMENTO {name}']
+        for f in VETORES_FILES:
+            p = os.path.join(vet, name, f)
+            if kit_file(work, p):
+                lines = read_lines(p)
+                out.append(f'-- {f}' + (f' (as últimas {MAX_BODY_LINES} de {len(lines)} linhas; o zip tem o arquivo inteiro)' if len(lines) > MAX_BODY_LINES else ''))
+                out += lines[-MAX_BODY_LINES:]
+        out.append('')
+    if not names and not caps and not kit_file(work, bench, directory=True):
         out.append('(nenhum log: rode antes  bash dqxi_sgsr2.sh log  depois de jogar)')
     with open(txt + '.partial', 'w', encoding='utf-8') as f:
         f.write('\n'.join(out) + '\n')
@@ -158,6 +173,11 @@ def build(work, txt, zpath, rev=''):
                         z.write(p, f'bench/{name}/{f}'); count += 1
             if kit_file(work, os.path.join(bench, 'matriz.tsv')):
                 z.write(os.path.join(bench, 'matriz.tsv'), 'bench/matriz.tsv'); count += 1
+        for name in caps:
+            for f in VETORES_FILES:
+                p = os.path.join(vet, name, f)
+                if kit_file(work, p):
+                    z.write(p, f'vetores/{name}/{f}'); count += 1
         z.writestr('LEIA-ME.txt', __doc__)
     os.replace(zpath + '.partial', zpath)
     return len(names), count

@@ -38,6 +38,12 @@
 #                                  lista (só leitura, no log) as variáveis de console vizinhas dos orçamentos da resolução dinâmica
 #   relogio-antigo | relogio-perfil
 #                                  teste A/B: relógio da GPU de 19,2 MHz (como antes do rev .3) ou o do perfil do jogo (614,4 MHz)
+#   vetores-ligar | vetores-desligar
+#                                  censo dos vetores de movimento (motor rev .5): o motor espera o pedido de captura e o jogo lista
+#                                  as variáveis de console no log (só leitura; não muda a imagem nem o save). Com o jogo fechado
+#   vetores-capturar [segundos]    com o jogo ABERTO no mapa: pede a captura, você volta ao jogo e anda; depois copia o trecho do log
+#                                  e as imagens de 2 canais para ~/dqxi-sgsr2/vetores/<data> e diz se o jogo gera vetores (padrão 240 s)
+#   vetores-relatorio [pasta]      refaz o relatório da última captura (ou da pasta dada)
 #
 # Variáveis: DQXI_PKG (padrão org.nx2a.dragonquestxide.mobile.test), DQXI_MODEL (SM_S928B), DQXI_SGSR2_DIR (~/dqxi-sgsr2),
 #            DQXI_CONFIRMAR=sim (pula a pergunta antes de instalar), DQXI_ALLOW_UNKNOWN_SOURCE=1 (aceita em preparar um motor original
@@ -53,6 +59,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIAG_KEYS='DM_VK_SGSR2_IDENT|DM_VK_SGSR2_TIMING'
 SCAN_KEYS='DM_UE_CVAR_SCAN'
 TICK_KEYS='DM_GPU_TICK_RATE'
+MV_KEYS='DM_VK_SGSR2_MVSCAN|DM_UE_CVAR_SCAN'
 
 fail() { printf '\nERRO: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "comando ausente: $1 (no Termux: pkg install $2)"; }
@@ -517,6 +524,71 @@ cmd_tick() {
   echo "relógio da GPU para o jogo: $([[ "$1" == antigo ]] && echo '19,2 MHz (como antes do rev .3)' || echo 'o do perfil (614,4 MHz no DQXI)'). Vale ao abrir o jogo."
 }
 
+cmd_vetores() {   # liga/desliga o censo dos vetores de movimento (DM_VK_SGSR2_MVSCAN=1) e a varredura larga das variáveis (DM_UE_CVAR_SCAN=2)
+  if [[ "$1" == 1 ]]; then
+    env_edit "$MV_KEYS" DM_VK_SGSR2_MVSCAN=1 DM_UE_CVAR_SCAN=2
+    echo "censo de vetores de movimento ligado (precisa do motor rev .5 ou mais novo; só leitura: não muda a imagem nem o save)."
+    echo "Agora: abra o jogo, carregue o save, vá para um lugar aberto com gente andando (uma cidade) e rode:  vetores-capturar"
+  else
+    env_edit "$MV_KEYS"
+    echo "censo de vetores de movimento desligado (a varredura das variáveis também)."
+  fi
+}
+
+cmd_vetores_capturar() {   # pede a captura ao motor (arquivo mv_capturar), espera o "[MV] capture N: done" e analisa
+  local secs="${1:-240}"
+  [[ "$secs" =~ ^[0-9]+$ ]] && (( secs >= 60 && secs <= 900 )) || fail "uso: vetores-capturar [segundos]  (de 60 a 900)"
+  pick_device
+  [[ -n "$(sh_dev "pidof $PKG 2>/dev/null || true")" ]] || fail "abra o jogo, carregue o save e pare num lugar com gente andando antes de capturar"
+  if [[ -z "$(sh_dev "grep -m1 -F '[MV] motion vector census on' '$REMOTE/log.txt' 2>/dev/null || true")" ]]; then
+    local hook; hook="$(sh_dev "grep -m1 -oE 'SGSR2: on .hook [^,]+' '$REMOTE/log.txt' 2>/dev/null || true")"
+    fail "o censo não está ligado nesta sessão do jogo${hook:+ (log: $hook)}. Feche o jogo, rode vetores-ligar (com motor anterior ao rev .5: antes motor, preparar e instalar com o artefato novo) e abra o jogo de novo"
+  fi
+  local d; d="$WORK/vetores/$(stamp)"; mkdir -p "$d"
+  local start; start="$(sh_dev "wc -l < '$REMOTE/log.txt' 2>/dev/null || echo 0" | tr -dc 0-9)"; start="${start:-0}"
+  sh_dev "touch '$REMOTE/mv_capturar'"
+  [[ "$(sh_dev "test -f '$REMOTE/mv_capturar' && echo ok || true")" == ok ]] || fail "não consegui criar o pedido de captura em $REMOTE"
+  echo "pedido de captura feito. VOLTE AO JOGO AGORA e ande com o personagem girando a câmera, sem abrir menus, por uns 30 s."
+  echo "(o motor captura de 4 a 8 s depois de o jogo voltar à tela; este comando espera até ${secs} s e avisa aqui quando terminar)"
+  local t=0 seen='' finished='' new
+  while (( t < secs )); do
+    sleep 3; t=$(( t + 3 ))
+    new="$(sh_dev "tail -n +$(( start + 1 )) '$REMOTE/log.txt' 2>/dev/null | grep -F '[MV] capture' || true")"
+    if [[ -z "$seen" && "$new" == *"capture requested"* ]]; then seen=1; echo "  o jogo viu o pedido (${t} s): continue andando..."; fi
+    if grep -qE '\[MV\] capture [0-9]+: done' <<< "$new"; then finished=1; break; fi
+  done
+  local tmp; tmp="$(mktemp -d)"; TMPDIRS+=("$tmp")
+  adb -s "$SERIAL" pull "$REMOTE/log.txt" "$tmp/log.txt" >/dev/null 2>&1 || fail "não consegui copiar o log.txt"
+  local total; total="$(wc -l < "$tmp/log.txt")"
+  if (( total >= start )); then tail -n "+$(( start + 1 ))" "$tmp/log.txt" > "$d/log.txt"; else cp "$tmp/log.txt" "$d/log.txt"; fi
+  grep -E 'main: cvar main\+|console variable census|SGSR2: on \(hook|\[MV\] motion vector census on' "$tmp/log.txt" > "$d/censo-cvars.txt" || true
+  # as imagens de 2 canais que o motor salvou nesta captura: só os nomes pass_NN.ppm das linhas "RG16" (o caminho é sempre a pasta do jogo), até 8
+  local n=0 name
+  while read -r name; do
+    [[ "$name" =~ ^pass_[0-9]{2}\.ppm$ ]] && (( n < 8 )) || continue
+    adb -s "$SERIAL" pull "$REMOTE/$name" "$d/$name" >/dev/null 2>&1 || { warn "não consegui copiar $name"; continue; }
+    adb -s "$SERIAL" pull "$REMOTE/$name.f32" "$d/$name.f32" >/dev/null 2>&1 || warn "não consegui copiar $name.f32"
+    n=$(( n + 1 ))
+  done < <({ grep -E 'pass dump [0-9]+: [0-9]+x[0-9]+ RG16 format' "$d/log.txt" || true; } | grep -oE 'pass_[0-9]{2}\.ppm$' | sort -u)
+  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || true
+  echo; cat "$d/relatorio.txt"; echo
+  if [[ -z "$finished" ]]; then
+    if [[ -z "$seen" ]]; then warn "o jogo não viu o pedido em ${secs} s: ele precisa estar na tela (não no menu inicial). Rode vetores-capturar de novo"
+    else warn "a captura não terminou em ${secs} s: rode vetores-capturar de novo e continue andando no jogo"; fi
+  fi
+  echo "captura salva em: $d  ($n imagem(ns) de 2 canais; as imagens ficam só no aparelho, o pacote leva o relatório e os logs)"
+  echo "Depois: feche o jogo, rode vetores-desligar e pacote."
+}
+
+cmd_vetores_relatorio() {
+  local d="${1:-}"
+  [[ -n "$d" ]] || d="$(ls -td "$WORK"/vetores/*/ 2>/dev/null | head -n 1 || true)"
+  d="${d%/}"
+  [[ -n "$d" && -d "$d" ]] || fail "nenhuma captura em $WORK/vetores: rode vetores-capturar com o jogo aberto"
+  python3 -I "$HERE/dqxi_vetores.py" "$d" > "$d/relatorio.txt" || true
+  cat "$d/relatorio.txt"
+}
+
 cmd_restaurar_env() {
   pick_device; game_closed
   local b="${1:-}"
@@ -561,7 +633,7 @@ cmd_pacote() {   # os logs dos testes num .txt e num .zip em Downloads (só logs
   local dl
   for dl in "$HOME/storage/downloads" "$HOME/storage/shared/Download" ''; do [[ -n "$dl" && -d "$dl" ]] && break; done
   [[ -n "$dl" ]] || fail "não achei a pasta Downloads: rode  termux-setup-storage  e permita o acesso"
-  [[ -d "$WORK/logs" || -d "$WORK/bench" ]] || fail "nenhum log ainda: depois de jogar, rode  bash dqxi_sgsr2.sh log"
+  [[ -d "$WORK/logs" || -d "$WORK/bench" || -d "$WORK/vetores" ]] || fail "nenhum log ainda: depois de jogar, rode  bash dqxi_sgsr2.sh log"
   local s rev; s="$(stamp)"; rev="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || true)"
   python3 -I "$HERE/dqxi_pacote.py" "$WORK" "$dl/dqxi-logs-$s.txt" "$dl/dqxi-logs-$s.zip" "$rev" || fail "não consegui montar o pacote"
   echo "em Downloads:"
@@ -620,5 +692,9 @@ case "${1:-}" in
   varredura-desligar) cmd_scan 0 ;;
   relogio-antigo) cmd_tick antigo ;;
   relogio-perfil) cmd_tick perfil ;;
+  vetores-ligar) cmd_vetores 1 ;;
+  vetores-desligar) cmd_vetores 0 ;;
+  vetores-capturar) shift; cmd_vetores_capturar "$@" ;;
+  vetores-relatorio) shift; cmd_vetores_relatorio "$@" ;;
   *) sed -n '2,/^$/ { /^$/q; /^#/p; }' "$0"; exit 1 ;;
 esac

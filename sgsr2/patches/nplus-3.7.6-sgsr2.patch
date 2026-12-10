@@ -203,10 +203,100 @@ index f900a54..d8c94c4 100644
              uint64_t rec[2] = {o->type == 0 || o->type == 0x10 ? (DM_GAME_RENDER_COND ? 0 : ts) : o->type == NVN_COUNTER_TYPE_SAMPLES_PASSED ? (1u << 20) : 0, ts}; memcpy((void *)(uintptr_t)o->addr, rec, sizeof rec);
          }
 diff --git a/nxnative/dm/android/gfx_vk_exec.c b/nxnative/dm/android/gfx_vk_exec.c
-index eacc165..88f57e9 100644
+index eacc165..1f26c76 100644
 --- a/nxnative/dm/android/gfx_vk_exec.c
 +++ b/nxnative/dm/android/gfx_vk_exec.c
-@@ -2328,6 +2328,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
+@@ -188,6 +188,7 @@ static void cpu_ready_config(void) {
+     g_vk_cpu_ready = !(e && !atoi(e));   // live A/B: =0 leaves CPU reads unsynchronized
+ }
+ static int g_dbg_draw_live; static uint64_t g_skip_ops_live;   // DM_VK_DBG_DRAW, DM_VK_SKIP_OPS: read with the other live switches, once a submission (bisection at a chosen moment)
++static void sg_mv_poll(void);   // gfx_vk_exec_sgsr2.inc: the motion vector census (DM_VK_SGSR2_MVSCAN, N+ port rev .5)
+ static void x_read(void) { cpu_ready_config(); { const char *e = getenv("DM_VK_DBG_DRAW"); g_dbg_draw_live = e ? atoi(e) : 0; } { uint64_t s = 0; const char *e = getenv("DM_VK_SKIP_OPS"); for (const char *q = e; q && *q;) { char *n; long v = strtol(q, &n, 10); if (n == q) break; if (v > 0 && v < 64) s |= 1ull << v; q = *n ? n + 1 : n; } g_skip_ops_live = s; } const char *c = getenv("DM_VK_CB_DRAWS"); g_x_cbdraws = c ? atoi(c) : 128; g_sub_pass = 0;
+     const char *fy = getenv("DM_VK_FLIPY"); g_flipy = !(fy && !atoi(fy));   // on unless DM_VK_FLIPY=0
+     if (g_x_listpasses) { g_x_listpasses = 0; setenv("DM_VK_TRACE_PASS", "-1", 1); }
+@@ -196,6 +197,7 @@ static void x_read(void) { cpu_ready_config(); { const char *e = getenv("DM_VK_D
+     { static uint64_t until; static int done; const char *la = getenv("DM_VK_LIST_AT");   // DM_VK_LIST_AT=<present>[#n]: the pass list of every submission over n (2) presents from there; now[#n] from the current one
+       if (la && !done && (!strncmp(la, "now", 3) || g_tex_frame >= (uint64_t)atoll(la))) { const char *h = strchr(la, '#'); done = 1; until = g_tex_frame + (h && atoi(h + 1) > 0 ? (uint64_t)atoi(h + 1) : 2); }
+       if (until && g_tex_frame < until) { g_x_tracepass = -2; g_x_listpasses = 1; g_lst_nrd = 0; VKLOG("--- submission at present %llu", (unsigned long long)g_tex_frame); } }
++    sg_mv_poll();
+     { const char *w = getenv("DM_VK_WATCH"); static char last[40]; if (!w || !*w || !strcmp(w, "0")) g_watch_off = -1;
+       else if (strcmp(w, last)) { g_watch_off = strtoll(w, NULL, 16); const char *h = strchr(w, '#'); g_watch_n = h ? atoi(h + 1) : 20; }
+       snprintf(last, sizeof last, "%s", w ? w : ""); }
+@@ -474,8 +476,8 @@ static int pass_commit(void) {
+     { extern uint64_t g_cmd_gen; g_cmd_gen++; }   // the bind cache starts empty in each pass: Adreno does not keep the state a pass's draws set for the next pass (XC3 drew its lighting black)
+     if (g_x_tracepass == -2) { g_x_listpasses = 1; list_reads("before it, dispatches");
+         char t[512]; int n = 0; static const char LO[] = "LCD";   // load ops: Load, Clear, Don't care; each attachment's image by pool offset
+-        for (uint32_t i = 0; i < P_ri.colorAttachmentCount; i++) if (P_ca[i].imageView && P_att[i].im) n += snprintf(t + n, sizeof t - n, " c%u=%llx:%c(%ux%u)", i, (unsigned long long)P_att[i].im->off, LO[P_ca[i].loadOp < 3 ? P_ca[i].loadOp : 2], P_att[i].im->w, P_att[i].im->h);
+-        if (P_ri.pDepthAttachment && P_att[8].im) n += snprintf(t + n, sizeof t - n, " d=%llx:%c(%ux%u)", (unsigned long long)P_att[8].im->off, LO[P_da.loadOp < 3 ? P_da.loadOp : 2], P_att[8].im->w, P_att[8].im->h);
++        for (uint32_t i = 0; i < P_ri.colorAttachmentCount; i++) if (P_ca[i].imageView && P_att[i].im) n += snprintf(t + n, sizeof t - n, " c%u=%llx:%c(%ux%u/%d)", i, (unsigned long long)P_att[i].im->off, LO[P_ca[i].loadOp < 3 ? P_ca[i].loadOp : 2], P_att[i].im->w, P_att[i].im->h, (int)P_att[i].im->fmt);
++        if (P_ri.pDepthAttachment && P_att[8].im) n += snprintf(t + n, sizeof t - n, " d=%llx:%c(%ux%u/%d)", (unsigned long long)P_att[8].im->off, LO[P_da.loadOp < 3 ? P_da.loadOp : 2], P_att[8].im->w, P_att[8].im->h, (int)P_att[8].im->fmt);
+         VKLOG("--- pass %d: %ux%u, colour formats %d %d, depth format %d;%s", g_sub_pass - 1, S.pass_w, S.pass_h, S.cfmt[0], S.cfmt[1], S.dfmt, t); }
+     if (g_x_traceframe[0]) {   // DM_VK_TRACE_FRAME=WxH[:fmt[:fmt]] (live): trace every pass of the next submission whose targets match (a whole effect chain in one log)
+         char b[48]; snprintf(b, sizeof b, "%ux%u:%d:%d", S.pass_w, S.pass_h, S.cfmt[0], S.cfmt[1]);
+@@ -501,6 +503,7 @@ enum { PD_MAX = 96 };
+ static pdump_t g_pd[PD_MAX]; static int g_npd, g_pd_state, g_pd_skip, g_pd_frames; static char g_pd_size[128], g_pd_from[32];   // state 0 off, 1 dumping this submission's passes, 2 waiting to write
+ static void pass_dump_depth(void);
+ static void texdump_flush(void);
++static int pd_rg16(VkFormat f) { return f == VK_FORMAT_R16G16_UNORM || f == VK_FORMAT_R16G16_SNORM || f == VK_FORMAT_R16G16_UINT || f == VK_FORMAT_R16G16_SINT || f == VK_FORMAT_R16G16_SFLOAT; }
+ static void pass_dump(void) {
+     texdump_flush();
+     if (g_pd_state != 1) return;   // no dump armed: nothing below does anything then, and its three getenv calls at every pass's end were about 1% of the replay thread
+@@ -512,16 +515,22 @@ static void pass_dump(void) {
+     { const char *pf = getenv("DM_VK_PASSDUMP_FMT"); int a, b;   // DM_VK_PASSDUMP_FMT=a/b (live): only passes whose first two colour formats are VkFormat a and b (pass numbers move)
+       if (g_pd_state == 1 && pf && sscanf(pf, "%d/%d", &a, &b) == 2 && ((int)S.cfmt[0] != a || (int)S.cfmt[1] != b)) return; }
+     if (g_pd_state == 1 && g_pd_from[0]) { char wh[32]; snprintf(wh, sizeof wh, "%ux%u", S.pass_w, S.pass_h); if (strcmp(wh, g_pd_from)) return; g_pd_from[0] = 0; }
++    // DM_VK_PASSDUMP_RG=1 (live; N+ port rev .5, set by the motion vector census): only passes with a two-channel 16-bit colour target (Unreal's velocity is
++    // PF_G16R16, VK_FORMAT_R16G16_UNORM), at any slot (a G-buffer that outputs velocity has it past slot 1), that target and the pass's depth
++    int rg = -1; { const char *e = getenv("DM_VK_PASSDUMP_RG"); if (e && atoi(e)) {
++        for (int i = 0; i < S.ncol && i < 8 && rg < 0; i++) if (S.rt_has_col[i]) { vkimg_t *t = vk_tex(&S.rt_col[i]); if (t && pd_rg16(t->fmt)) rg = i; }
++        if (rg < 0) return; } }
+     if (!g_pd_size[0]) pass_dump_depth();
+     int ci = 0; while (ci < S.ncol && ci < 8 && !S.rt_has_col[ci]) ci++;   // the first colour target bound (Pokémon Legends: Arceus's G-buffer leaves colour 0 unbound)
+     const char *pt = getenv("DM_VK_PASSDUMP_TARGET"); if (pt && *pt && atoi(pt) >= 0 && atoi(pt) < 8 && S.rt_has_col[atoi(pt)]) ci = atoi(pt);   // =n: colour target n where the pass has one
++    if (rg >= 0) ci = rg;
+     if (g_pd_state != 1 || g_npd >= PD_MAX || !S.ncol || ci >= S.ncol || ci >= 8) return;
+     vkimg_t *im = vk_tex(&S.rt_col[ci]);
+     if (im && g_pd_size[0]) { char wh[32]; snprintf(wh, sizeof wh, "%ux%u", im->w, im->h); const char *f = strstr(g_pd_size, wh); size_t l = strlen(wh);
+         if (!f || (f != g_pd_size && f[-1] != ',') || (f[l] && f[l] != ',')) return;
+         const char *dd = getenv("DM_VK_PASSDUMP_DEPTH"); if (dd && atoi(dd)) pass_dump_depth(); }   // DM_VK_PASSDUMP_DEPTH=1: the size-filtered passes' depth too
+     if (!im || (im->fmt != VK_FORMAT_R8G8B8A8_UNORM && im->fmt != VK_FORMAT_R8G8B8A8_SRGB && im->fmt != VK_FORMAT_R16G16B16A16_SFLOAT && im->fmt != VK_FORMAT_B8G8R8A8_UNORM &&
+-                                                    im->fmt != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && im->fmt != VK_FORMAT_R16_SFLOAT && im->fmt != VK_FORMAT_R8_UNORM && im->fmt != VK_FORMAT_A2B10G10R10_UNORM_PACK32 && im->fmt != VK_FORMAT_R16G16_SFLOAT)) return;
++                                                    im->fmt != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && im->fmt != VK_FORMAT_R16_SFLOAT && im->fmt != VK_FORMAT_R8_UNORM && im->fmt != VK_FORMAT_A2B10G10R10_UNORM_PACK32 && !pd_rg16(im->fmt))) return;
+     const view_t *cv = S.rt_has_cview[ci] ? &S.rt_cview[ci] : NULL;   // the view's level and layer (a cube face of an array, a mip)
+     uint32_t lv = cv && cv->set_levels ? cv->base_level : 0, ly = cv && cv->set_layers ? cv->min_layer : 0, w = im->w >> lv ? im->w >> lv : 1, h = im->h >> lv ? im->h >> lv : 1;
+     if (lv >= im->levels || ly >= im->layers) lv = ly = 0, w = im->w, h = im->h;
+@@ -617,14 +626,24 @@ void vk_pass_dump_poll(uint64_t done_fence) {   // gfx_vk_present.c, every prese
+             free(v); free(row); fclose(f); VKLOG("pass dump %02d: depth %ux%u format %d, values %.6f .. %.9g → %s", i, d->w, d->h, d->f, lo, hi, path);
+             vkDestroyBuffer(V.dev, d->b, NULL); vkFreeMemory(V.dev, d->m, NULL); continue;
+         }
+-        if (d->f == VK_FORMAT_R16G16_SFLOAT) {   // signed two-channel fields (velocities): red and green around grey, 1/16 a step; the values themselves in .f32 (r, g a texel)
+-            size_t np = (size_t)d->w * d->h; float *v = malloc(np * 2 * sizeof *v), lo = 0, hi = 0; uint64_t nz = 0;
+-            for (size_t k = 0; k < np * 2; k++) { v[k] = half2f(((const uint16_t *)d->p)[k]); if (v[k] < lo) lo = v[k]; if (v[k] > hi) hi = v[k]; }
+-            for (uint32_t y = 0; y < d->h; y++) { for (uint32_t x = 0; x < d->w; x++) { const float *t = v + 2 * ((size_t)y * d->w + x); int on = t[0] != 0 || t[1] != 0; nz += on;
+-                for (int c = 0; c < 2; c++) { float q = 128 + t[c] * 16; row[3 * x + c] = (uint8_t)(q < 0 ? 0 : q > 255 ? 255 : q); } row[3 * x + 2] = on ? 255 : 128; }
++        if (pd_rg16(d->f)) {   // two-channel fields (velocities): RG16F as before (red and green around grey, 1/16 a step); N+ port rev .5: also UNORM (Unreal's
++            // PF_G16R16 velocity, 0 = no velocity written there), SNORM, UINT, SINT, each channel as the shader reads it (UNORM 0..1, SNORM -1..1, the integers as is).
++            // The values themselves in .f32 (r, g a texel); the log line counts the texels whose two raw channels are not both 0 and gives their bounding box
++            size_t np = (size_t)d->w * d->h; float *v = malloc(np * 2 * sizeof *v), lo = 0, hi = 0; uint64_t nz = 0; uint32_t bx0 = d->w, by0 = d->h, bx1 = 0, by1 = 0;
++            const uint16_t *raw = (const uint16_t *)d->p;
++            for (size_t k = 0; k < np * 2; k++) { uint16_t r = raw[k]; float x = d->f == VK_FORMAT_R16G16_SFLOAT ? half2f(r) : d->f == VK_FORMAT_R16G16_UNORM ? r / 65535.f :
++                                                   d->f == VK_FORMAT_R16G16_SNORM ? ((int16_t)r < -32767 ? -1.f : (int16_t)r / 32767.f) : d->f == VK_FORMAT_R16G16_SINT ? (float)(int16_t)r : (float)r;
++                v[k] = x; if (!k || x < lo) lo = x; if (!k || x > hi) hi = x; }
++            for (uint32_t y = 0; y < d->h; y++) { for (uint32_t x = 0; x < d->w; x++) { size_t q = (size_t)y * d->w + x; const float *t = v + 2 * q; int on = raw[2 * q] != 0 || raw[2 * q + 1] != 0; nz += on;
++                if (on) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
++                for (int c = 0; c < 2; c++) { float u = d->f == VK_FORMAT_R16G16_SFLOAT ? 128 + t[c] * 16 : d->f == VK_FORMAT_R16G16_UNORM ? t[c] * 255 : d->f == VK_FORMAT_R16G16_SNORM ? 128 + t[c] * 127 : 128 + t[c];
++                    row[3 * x + c] = (uint8_t)(u < 0 ? 0 : u > 255 ? 255 : u); } row[3 * x + 2] = on ? 255 : 128; }
+                 fwrite(row, 1, (size_t)d->w * 3, f); }
+             { char rp[1100]; snprintf(rp, sizeof rp, "%s.f32", path); FILE *rf = fopen(rp, "wb"); if (rf) { fwrite(v, sizeof *v, np * 2, rf); fclose(rf); } }
+-            free(v); free(row); fclose(f); VKLOG("pass dump %02d: %ux%u RG16F, values %.3f .. %.3f, nonzero texels %llu → %s", i, d->w, d->h, lo, hi, (unsigned long long)nz, path);
++            free(v); free(row); fclose(f);
++            if (d->f == VK_FORMAT_R16G16_SFLOAT && !getenv("DM_VK_PASSDUMP_RG")) VKLOG("pass dump %02d: %ux%u RG16F, values %.3f .. %.3f, nonzero texels %llu → %s", i, d->w, d->h, lo, hi, (unsigned long long)nz, path);
++            else VKLOG("pass dump %02d: %ux%u RG16 format %d, values %.5f .. %.5f, nonzero texels %llu, box %u,%u-%u,%u → %s", i, d->w, d->h, d->f, lo, hi, (unsigned long long)nz,
++                       nz ? bx0 : 0u, nz ? by0 : 0u, nz ? bx1 : 0u, nz ? by1 : 0u, path);
+             vkDestroyBuffer(V.dev, d->b, NULL); vkFreeMemory(V.dev, d->m, NULL); continue;
+         }
+         const char *raw_env = getenv("DM_VK_PASSDUMP_RAW"); float *raw = raw_env && atoi(raw_env) && (d->f == VK_FORMAT_R16G16B16A16_SFLOAT || d->f == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || d->f == VK_FORMAT_R16_SFLOAT) ? malloc((size_t)d->w * d->h * 3 * sizeof(float)) : NULL;
+@@ -2328,6 +2347,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
  // a new command buffer (g_cmd_gen, gfx_vk_core.c) starts empty. Xenoblade Chronicles 3 docked: ~1,900 draws a frame, each with 10 dynamic-state calls and
  // its binds, most the same as the draw before; the driver's time grows with what is recorded (vkEndCommandBuffer too). DM_VK_X_NOBC=1: everything every draw
  extern uint64_t g_cmd_gen;
@@ -214,7 +304,7 @@ index eacc165..88f57e9 100644
  static struct { uint64_t gen; VkViewport vp; VkRect2D sc; float bc[4]; int sm[2], sw[2], sr[2], line, stencil; p_poly_offset po; VkPipelineLayout lay; uint32_t nsets, ndofs;
                  VkDescriptorSet sets[5]; uint32_t dofs[3 * 96]; VkBuffer vb[17]; VkDeviceSize vo[17]; VkBuffer ib; VkDeviceSize io; VkIndexType it; } g_bc;
  
-@@ -2353,6 +2354,7 @@ static void set_dynamic(VkCommandBuffer cb) {
+@@ -2353,6 +2373,7 @@ static void set_dynamic(VkCommandBuffer cb) {
      { uint32_t sw; memcpy(&sw, S.vp_sw[0], 4);
        if (sw == 0x100) { vp.y += vp.height; vp.height = -vp.height; }
        else if (sw) VKRED_ONCE(81, "viewport swizzle %d,%d,%d,%d not implemented (drawn unswizzled)", S.vp_sw[0][0], S.vp_sw[0][1] ^ 2, S.vp_sw[0][2] ^ 4, S.vp_sw[0][3] ^ 6); }
@@ -222,7 +312,7 @@ index eacc165..88f57e9 100644
      if (vp.minDepth < 0) vp.minDepth = 0; if (vp.maxDepth > 1) vp.maxDepth = 1;
      if (!BC_SAME(vp, vp)) { vkCmdSetViewport(cb, 0, 1, &vp); g_bc.vp = vp; }
      VkRect2D sc = scissor_rect(); if (!BC_SAME(sc, sc)) { vkCmdSetScissor(cb, 0, 1, &sc); g_bc.sc = sc; }
-@@ -2521,7 +2523,9 @@ static int prepare_draw(int prim, int indexed) {
+@@ -2521,7 +2542,9 @@ static int prepare_draw(int prim, int indexed) {
          g_res_primitive_native = primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP && primitive != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
          res_preflight();
      }
@@ -234,10 +324,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..bb30aa5
+index 0000000..59bf048
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,589 @@
+@@ -0,0 +1,621 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -256,7 +346,7 @@ index 0000000..bb30aa5
 +// kept: a minimap or HUD pass may draw with a depth of its own); the render rectangle is the viewport of the last draw into it. Camera reprojection comes from two consecutive Views (no velocity): clip_to_prev =
 +// inverse(WorldToClip now) x WorldToClip before. Anything missing or inconsistent, and the game's own draw runs as before (counted, logged).
 +// The hook revision, in the "SGSR2: on" line: the porting kit compares it with the patch it applied, so a stale engine shows.
-+#define SG_HOOK_REV "nplus-3.7.6-2026-12-10.4"
++#define SG_HOOK_REV "nplus-3.7.6-2026-12-10.5"
 +#include "gfx_vk_sgsr2.h"
 +#include "gfx_vk_sgsr2_frame.h"
 +#include "android_profile.h"   // DM_ANDROID_SGSR2: the game profile's sgsr2 row (android.tsv)
@@ -826,6 +916,38 @@ index 0000000..bb30aa5
 +        if (g_sg.on || g_sg.failed || g_sg.unconfigured || g_sg_status.state) sg_publish_status();
 +    }
 +    return recorded;
++}
++
++// The motion vector census (N+ port rev .5; DM_VK_SGSR2_MVSCAN=1 at start, off by default; read only: nothing the game draws changes). It answers whether the game
++// itself writes a velocity target SGSR2 could read: Unreal Engine 4.18's deferred renderer writes PF_G16R16 (VK_FORMAT_R16G16_UNORM) in a pass of its own after
++// the depth pre-pass, or in a G-buffer slot past 1, and only when temporal AA, motion blur, temporal SSR or distance field AO asks for it. The porting kit creates
++// DM_ROOT/mv_capturar while the game runs (looked for every 30 presents); 240 presents after it is seen (about 4 s to walk and turn the camera), the pass list of
++// every submission over 3 presents is logged as DM_VK_LIST_AT logs it, each attachment with its VkFormat, and each pass with a two-channel 16-bit colour target
++// leaves that target and its depth in DM_ROOT/pass_NN.ppm + .f32 (DM_VK_PASSDUMP with DM_VK_PASSDUMP_RG and DM_VK_PASSDUMP_FRAMES=2). Log lines start with [MV].
++static struct { int on, dumping, n; uint64_t checked, at, until; } g_mv = {-1, 0, 0, 0, 0, 0};
++static void sg_mv_poll(void) {
++    if (g_mv.on < 0) { const char *e = getenv("DM_VK_SGSR2_MVSCAN"); g_mv.on = e && !strcmp(e, "1");
++        if (g_mv.on) VKLOG("[MV] motion vector census on (hook " SG_HOOK_REV "): waiting for mv_capturar in DM_ROOT"); }
++    if (!g_mv.on) return;
++    if (!g_mv.at && !g_mv.dumping && g_tex_frame >= g_mv.checked + 30) {
++        g_mv.checked = g_tex_frame;
++        const char *root = getenv("DM_ROOT"); char p[700]; snprintf(p, sizeof p, "%s/mv_capturar", root ? root : ".");
++        if (!access(p, F_OK)) {
++            unlink(p); g_mv.at = g_tex_frame + 240;
++            VKLOG("[MV] capture requested, seen at present %llu: capturing at present %llu", (unsigned long long)g_tex_frame, (unsigned long long)g_mv.at);
++        }
++    }
++    if (g_mv.at && !g_mv.until && g_tex_frame >= g_mv.at) {
++        g_mv.until = g_tex_frame + 3; g_mv.n++; g_mv.dumping = 1;
++        setenv("DM_VK_PASSDUMP_RG", "1", 1); setenv("DM_VK_PASSDUMP_FRAMES", "2", 1); setenv("DM_VK_PASSDUMP", "1", 1);
++        VKLOG("[MV] capture %d: pass lists of presents %llu..%llu, two-channel 16-bit colour targets dumped", g_mv.n, (unsigned long long)g_tex_frame, (unsigned long long)(g_mv.until - 1));
++    }
++    if (g_mv.until && g_tex_frame < g_mv.until) { g_x_tracepass = -2; g_x_listpasses = 1; g_lst_nrd = 0; VKLOG("--- submission at present %llu", (unsigned long long)g_tex_frame); }
++    else if (g_mv.until) { g_mv.at = g_mv.until = 0; VKLOG("[MV] capture %d: pass lists done", g_mv.n); }
++    if (g_mv.dumping && !g_mv.until) {
++        if (g_pd_state == 1 && !g_npd) { g_pd_state = 0; VKLOG("[MV] capture %d: no pass had a two-channel 16-bit colour target", g_mv.n); }
++        if (g_pd_state == 0) { unsetenv("DM_VK_PASSDUMP_RG"); unsetenv("DM_VK_PASSDUMP_FRAMES"); g_mv.dumping = 0; VKLOG("[MV] capture %d: done", g_mv.n); }
++    }
 +}
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2.c b/nxnative/dm/android/gfx_vk_sgsr2.c
 new file mode 100644
@@ -3975,7 +4097,7 @@ index dac8eca..7dc312b 100644
  NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (void)d; return guest_ns(); }
  NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
 diff --git a/nxnative/dm/host/hle_fpslock.c b/nxnative/dm/host/hle_fpslock.c
-index fb0ea6e..d5c25dd 100644
+index fb0ea6e..e071040 100644
 --- a/nxnative/dm/host/hle_fpslock.c
 +++ b/nxnative/dm/host/hle_fpslock.c
 @@ -5,6 +5,7 @@
@@ -3986,7 +4108,7 @@ index fb0ea6e..d5c25dd 100644
  
  // What a field holds: the frame rate as a float or int32, vsyncs per frame (60 / frame rate) as an int32, or the frame time in milliseconds or seconds as a float. Copies: consecutive copies of the value
  // (Unreal keeps one for the game thread, one for the render thread). A row with no pointer (ptr_off 0) has its field at main + field: a constant in main's read-only data, which the loader
-@@ -193,6 +194,129 @@ static void imp_tick(uint8_t *base, int target) {
+@@ -193,6 +194,158 @@ static void imp_tick(uint8_t *base, int target) {
      }
  }
  
@@ -3999,7 +4121,8 @@ index fb0ea6e..d5c25dd 100644
 +// 8-100 ms; a different vtable refuses the whole feature for the run. The values the game set are kept as the base, and each becomes
 +// base × 30 / target × preference / 100 (100 = scaled to the frame rate target; 85 and 70 lower it further, so the resolution drops sooner and further).
 +// Preference 0 (the default) leaves the game's values or puts them back. Set by the graphics menu (dm_ue_budget_set, live) or DM_UE_DYNRES_BUDGET=0|100|85|70
-+// at start. DM_UE_CVAR_SCAN=1 logs, read only, every float or int console variable object around them (value copies and help text), once.
++// at start. DM_UE_CVAR_SCAN=1 logs, read only, every float or int console variable object around them (value copies and help text), once;
++// =2 (rev .5) every such object in main's data (ueb_scan_wide).
 +// UEB_BEGIN (sgsr2/tests/test_ue_budget.py compiles this block on its own, from the patch, with rd() over its own memory)
 +#include <pthread.h>
 +enum { UEB_N = 4 };
@@ -4007,7 +4130,7 @@ index fb0ea6e..d5c25dd 100644
 +static const uint64_t k_ueb_obj[UEB_N] = {0x84ecdc8, 0x84ecde0, 0x84ecdf8, 0x84ece10};
 +static const uint64_t k_ueb_float_obj = 0x8501c38, k_ueb_int_obj = 0x85270b8;   // t.MaxFPS and nvn.SyncInterval (the rows above): their classes' vtables
 +static _Atomic int g_ueb_pref = -1;   // -1: not read yet
-+static struct { int on, state, waits, nlog, target; uint64_t ticks, vt_f, vt_i, val[UEB_N]; float base[UEB_N], now[UEB_N]; uint32_t wrote[UEB_N]; int written[UEB_N]; } g_ueb;
++static struct { int on, state, waits, nlog, target; uint64_t ticks, vt_f, vt_i, val[UEB_N], lo, hi; float base[UEB_N], now[UEB_N]; uint32_t wrote[UEB_N]; int written[UEB_N]; } g_ueb;   // lo, hi: main's data (rev .5)
 +static int ueb_pref_ok(int v) { return v == 0 || v == 100 || v == 85 || v == 70; }
 +void dm_ue_budget_set(int pct) { if (ueb_pref_ok(pct)) atomic_store_explicit(&g_ueb_pref, pct, memory_order_relaxed); }
 +// Menu readers see one completed update, including all four budgets.
@@ -4049,6 +4172,34 @@ index fb0ea6e..d5c25dd 100644
 +    LOG("main: console variable scan: %d float or int objects in main+%#llx..+%#llx (read only; DM_UE_CVAR_SCAN)", found,
 +        (unsigned long long)(k_ueb_obj[0] - 0x600), (unsigned long long)(k_ueb_obj[0] + 0x900));
 +}
++// DM_UE_CVAR_SCAN=2 (N+ port rev .5, read only, once): every float or int console variable object in main's data (the vtables of t.MaxFPS and nvn.SyncInterval,
++// TAutoConsoleVariable<float> / <int32>), with its value copies and help text. For the motion vector census: which of the game's own switches (motion blur,
++// temporal AA, temporal SSR, distance field AO) would make Unreal write its velocity target, and what they hold now. Names are not in the objects; the help text
++// tells them apart. Read in 64 KB blocks, an unreadable page skipped; at most 6000 lines. Nothing is written.
++static void ueb_scan_wide(uint64_t b) {
++    uint64_t lo = g_ueb.lo & ~7ull, hi = g_ueb.hi;
++    if (!lo || hi <= lo) { LOG("main: console variable census: main's data range unknown (+%#llx..+%#llx): not run", (unsigned long long)g_ueb.lo, (unsigned long long)g_ueb.hi); return; }
++    if (hi - lo > 0x10000000ull) hi = lo + 0x10000000ull;
++    static uint64_t blk[0x2000];
++    int found = 0, logged = 0; uint64_t unread = 0;
++    for (uint64_t off = lo; off + 8 <= hi; off += sizeof blk) {
++        size_t n = hi - off < sizeof blk ? (size_t)(hi - off) & ~(size_t)7 : sizeof blk;
++        if (!rd(b + off, blk, n))
++            for (size_t q = 0; q < n; q += 4096) { size_t m = n - q < 4096 ? n - q : 4096; if (!rd(b + off + q, (uint8_t *)blk + q, m)) { memset((uint8_t *)blk + q, 0, m); unread += m; } }
++        for (size_t k = 0; k < n / 8; k++) {
++            int fl = blk[k] == g_ueb.vt_f, in = g_ueb.vt_i && blk[k] == g_ueb.vt_i; if (!fl && !in) continue;
++            uint64_t a = b + off + 8 * k, h[3]; uint32_t v[2] = {0, 0};
++            if (!rd(a, h, sizeof h) || !h[2] || !rd(h[2], v, sizeof v)) continue;   // no value pointer: not a constructed console variable
++            char help[124]; ueb_help(h[1], help, sizeof help); found++;
++            if (logged++ >= 6000) continue;
++            float f[2]; memcpy(f, v, sizeof f);
++            if (fl) LOG("main: cvar main+%#llx: float %g / %g \"%s\"", (unsigned long long)(a - b), f[0], f[1], help);
++            else LOG("main: cvar main+%#llx: int %d / %d \"%s\"", (unsigned long long)(a - b), (int32_t)v[0], (int32_t)v[1], help);
++        }
++    }
++    LOG("main: console variable census: %d float or int objects in main+%#llx..+%#llx (%llu bytes unreadable; read only; DM_UE_CVAR_SCAN=2)", found,
++        (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)unread);
++}
 +static void ueb_update(uint8_t *base, int target) {
 +    int pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
 +    if (pref < 0) { const char *e = getenv("DM_UE_DYNRES_BUDGET"); int v = e ? atoi(e) : 0, unset = -1; if (!ueb_pref_ok(v)) v = 0;
@@ -4077,7 +4228,7 @@ index fb0ea6e..d5c25dd 100644
 +        LOG("main: dynamic resolution budgets at main+%#llx (+0x18 each): TAutoConsoleVariable<float> as t.MaxFPS (vtable main+%#llx); the game's values %.3f %.3f %.3f %.3f ms "
 +            "(render thread %.3f %.3f %.3f %.3f); preference %d, %d fps target", (unsigned long long)k_ueb_obj[0], (unsigned long long)(vf - b),
 +            f[0][0], f[1][0], f[2][0], f[3][0], f[0][1], f[1][1], f[2][1], f[3][1], pref, target);
-+        const char *sc = getenv("DM_UE_CVAR_SCAN"); if (sc && atoi(sc) == 1) ueb_scan(b);
++        const char *sc = getenv("DM_UE_CVAR_SCAN"); if (sc && atoi(sc) == 1) ueb_scan(b); else if (sc && atoi(sc) == 2) ueb_scan_wide(b);
 +    }
 +    int changed = 0, regame = 0;
 +    for (int i = 0; i < UEB_N; i++) {
@@ -4116,15 +4267,16 @@ index fb0ea6e..d5c25dd 100644
  void dm_fps_lock_tick(void) {
  #if defined(DM_ANDROID)
      extern void dm_code_mods_tick(void);
-@@ -205,6 +329,7 @@ void dm_fps_lock_tick(void) {
+@@ -205,6 +358,8 @@ void dm_fps_lock_tick(void) {
          int nlocks = fps_row_count();
          for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
              for (int k = 0; k < nlocks; k++) if (!strcmp(g_mod[i].build_id, fps_row_get(k).build)) { if (nrow < FPS_MAX_ROWS) rows[nrow++] = k; base = g_mod[i].base; }
-+            if (!strcmp(g_mod[i].build_id, k_ueb_build)) g_ueb.on = 1;   // DQXI S: its dynamic resolution budgets (ueb_tick)
++            if (!strcmp(g_mod[i].build_id, k_ueb_build)) {   // DQXI S: its dynamic resolution budgets (ueb_tick); main's data for DM_UE_CVAR_SCAN=2
++                g_ueb.on = 1; g_ueb.lo = g_mod[i].data_off; g_ueb.hi = g_mod[i].image_size > g_mod[i].size ? g_mod[i].image_size : g_mod[i].size; }
              if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
              else if (!nrow) { imp_load(g_mod[i].build_id); if (g_nimp) base = g_mod[i].base; }
          }
-@@ -241,6 +366,7 @@ void dm_fps_lock_tick(void) {
+@@ -241,6 +396,7 @@ void dm_fps_lock_tick(void) {
                  LOG("main: %s%s %s → %s (%s)", row.what, row.copies > 1 ? (c ? " (render thread)" : " (game thread)") : "", was, now, src); }
          }
      }

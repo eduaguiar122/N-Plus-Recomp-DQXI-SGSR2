@@ -1,4 +1,4 @@
-"""dqxi_sgsr2.sh end to end against a fake adb (no device): bench, varredura-ligar/desligar, relogio-antigo/perfil, restaurar-env.
+"""dqxi_sgsr2.sh end to end against a fake adb (no device): bench, varredura-ligar/desligar, relogio-antigo/perfil, restaurar-env, vetores-*.
 
 The fake adb runs each "adb shell" command with bash on a local folder that stands for /sdcard and /sys, with small stand-ins for
 pidof and dumpsys; "sleep" is replaced so a 30 s round takes no time, and its first call appends the round's log lines (in the
@@ -244,6 +244,84 @@ class TermuxKit(unittest.TestCase):
         self.assertIn('    58.9 fps', r.stdout)
         self.assertIn('    47.2 fps', r.stdout)
         self.assertIn('scene: render 1280x720..1600x900', r.stdout)
+
+    def test_vetores_cycle(self):
+        # the motion vector census: switches in env.txt with backup (game closed), the capture request file, only the new log lines,
+        # the console variable lines of the whole session, only the two-channel dumps named in the log, the verdict, the pacote
+        # without images, and env.txt back to the original
+        env_txt = os.path.join(self.files, 'env.txt')
+        original = read(env_txt)
+        r = self.run_kit('vetores-capturar', ok=False)
+        self.assertIn('abra o jogo', r.stderr)
+        self.run_kit('vetores-ligar')
+        t = read(env_txt)
+        self.assertIn('DM_VK_SGSR2_MVSCAN=1', t)
+        self.assertIn('DM_UE_CVAR_SCAN=2', t)
+        open(os.path.join(self.root, 'game_open'), 'w').close()
+        self.run_kit('vetores-desligar', ok=False)   # never while the game runs
+        r = self.run_kit('vetores-capturar', ok=False)   # this session of the game was started before vetores-ligar
+        self.assertIn('o censo não está ligado', r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.files, 'mv_capturar')))
+        self.run_kit('vetores-capturar', '30', ok=False)   # at least 60 s
+        with open(os.path.join(self.files, 'log.txt'), 'a') as f:
+            f.write('[dm] [vk] SGSR2: on (hook nplus-3.7.6-2026-12-10.5, frame 1)\n'
+                    '[dm] [vk] [MV] motion vector census on (hook nplus-3.7.6-2026-12-10.5): waiting for mv_capturar in DM_ROOT\n'
+                    '[dm] main: cvar main+0x84ec100: int 0 / 0 "Defines the motion blur method"\n'
+                    '[dm] main: console variable census: 1 float or int objects in main+0x84ec000..+0x8528000 (0 bytes unreadable; read only; DM_UE_CVAR_SCAN=2)\n')
+        rem = '/sdcard/Android/data/%s/files' % PKG
+        cap = ['[dm] [vk] [MV] capture requested, seen at present 4200: capturing at present 4440',
+               '[dm] [vk] [MV] capture 1: pass lists of presents 4440..4442, two-channel 16-bit colour targets dumped']
+        for present in (4440, 4441, 4442):
+            cap += ['[dm] [vk] --- submission at present %d' % present,
+                    '[dm] [vk] --- pass 0: 1280x720, colour formats 0 0, depth format 129; d=4000000:C(1280x720/129)',
+                    '[dm] [vk] --- pass 1: 1280x720, colour formats 77 0, depth format 129; c0=5000000:C(1280x720/77) d=4000000:L(1280x720/129)',
+                    '[dm] [vk]     ended from 0x1 (40 draws)']
+            cap += ['[dm] [vk] --- pass %d: 1280x720, colour formats 97 0, depth format 129; c0=7000000:C(1280x720/97) d=4000000:L(1280x720/129)' % k
+                    for k in range(2, 6)]
+            cap.append('[dm] [vk]     it reads 5000000')
+        cap += ['[dm] [vk] [MV] capture 1: pass lists done',
+                "[dm] [vk] pass dump 00 is the submission's pass 1 (present 4441)",
+                '[dm] [vk] pass dump 00: depth 1280x720 format 129, values 0.000000 .. 1 → %s/pass_00.ppm' % rem,
+                "[dm] [vk] pass dump 01 is the submission's pass 1 (present 4441)",
+                '[dm] [vk] pass dump 01: 1280x720 RG16 format 77, values 0.00000 .. 0.51000, nonzero texels 500, box 1,2-3,4 → %s/pass_01.ppm' % rem,
+                '[dm] [vk] [MV] capture 1: done']
+        with open(os.path.join(self.root, 'round.txt'), 'w') as f:
+            f.write('\n'.join(cap) + '\n')
+        for name, data in (('pass_00.ppm', b'P6 depth'), ('pass_00.ppm.f32', b'depth'), ('pass_01.ppm', b'P6 rg'), ('pass_01.ppm.f32', b'\0' * 16)):
+            with open(os.path.join(self.files, name), 'wb') as f:
+                f.write(data)
+        r = self.run_kit('vetores-capturar', '60')
+        self.assertIn('VOLTE AO JOGO AGORA', r.stdout)
+        self.assertIn('o jogo viu o pedido', r.stdout)
+        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', r.stdout)
+        self.assertTrue(os.path.exists(os.path.join(self.files, 'mv_capturar')))   # the request (the real engine removes it when it sees it)
+        vet = os.path.join(self.home, 'dqxi-sgsr2', 'vetores')
+        caps = os.listdir(vet)
+        self.assertEqual(len(caps), 1)
+        d = os.path.join(vet, caps[0])
+        self.assertEqual(sorted(os.listdir(d)), ['censo-cvars.txt', 'log.txt', 'pass_01.ppm', 'pass_01.ppm.f32', 'relatorio.txt'])
+        self.assertEqual(read(os.path.join(d, 'log.txt')).splitlines(), cap)   # only the capture's lines
+        cv = read(os.path.join(d, 'censo-cvars.txt'))
+        self.assertIn('Defines the motion blur method', cv)
+        self.assertIn('motion vector census on', cv)
+        self.assertNotIn('boot line', cv)
+        self.assertIn('arquivo .f32 incompleto', read(os.path.join(d, 'relatorio.txt')))
+        r = self.run_kit('vetores-relatorio')
+        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', r.stdout)
+        downloads = os.path.join(self.home, 'storage', 'downloads')
+        os.makedirs(downloads)
+        self.run_kit('pacote')
+        txt = [n for n in os.listdir(downloads) if n.endswith('.txt')][0]
+        text = read(os.path.join(downloads, txt))
+        self.assertIn('VETORES DE MOVIMENTO ' + caps[0], text)
+        self.assertIn('VEREDITO: VETORES DE MOVIMENTO DO JOGO ENCONTRADOS', text)
+        zname = [n for n in os.listdir(downloads) if n.endswith('.zip')][0]
+        with zipfile.ZipFile(os.path.join(downloads, zname)) as z:
+            names = sorted(z.namelist())
+        self.assertEqual(names, ['LEIA-ME.txt'] + ['vetores/%s/%s' % (caps[0], f) for f in ('censo-cvars.txt', 'log.txt', 'relatorio.txt')])
+        os.unlink(os.path.join(self.root, 'game_open'))
+        self.run_kit('vetores-desligar')
+        self.assertEqual(read(env_txt), original)
 
     def test_pacote_bundles_only_the_logs(self):
         # what the owner asked for: every test log in one file in Downloads to send; the key, saves, APKs, adb address and logcat stay out
