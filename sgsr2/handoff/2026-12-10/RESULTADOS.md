@@ -40,4 +40,6 @@ Pedidos curtos anteriores: [Copilot (plano Free)](https://github.com/eduaguiar12
 
 Auditoria do Codex juntada à branch (merge `97a4b51`; o CI reproduziu os quatro SHA-256 do relatório):
 [CODEX_DEEP_AUDIT.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/reports/2026-12-10/CODEX_DEEP_AUDIT.md).
-Próximo teste no aparelho, motor `.4`: [TESTE-MOTOR-4.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-MOTOR-4.md).
+Próximo teste no aparelho (o único agora), motor `.5`, vetores de movimento do jogo:
+[TESTE-VETORES.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-VETORES.md).
+Rodadas de desempenho do `.4`, adiadas: [TESTE-MOTOR-4.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/TESTE-MOTOR-4.md).
