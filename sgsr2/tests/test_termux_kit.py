@@ -220,6 +220,9 @@ class TermuxKit(unittest.TestCase):
         self.assertNotIn('DM_GPU_TICK_RATE', read(env_txt))
         self.run_kit('varredura-desligar')
         self.assertEqual(read(env_txt), original)
+        self.run_kit('ensaio', 'variante', '2cs')
+        self.assertIn('DM_VK_SGSR2_VARIANT=2cs', read(env_txt))
+        self.run_kit('ensaio', 'variante', 'invalida', ok=False)
         self.run_kit('relogio-antigo')
         self.run_kit('restaurar-env')
         self.assertEqual(read(env_txt), original)
@@ -266,6 +269,8 @@ class TermuxKit(unittest.TestCase):
             os.makedirs(os.path.dirname(os.path.join(work, rel)), exist_ok=True)
             with open(os.path.join(work, rel), 'w') as f:
                 f.write(secret + ' 192.168.0.145:43597 account@example.com\n')
+        os.symlink(os.path.join(work, 'chaves/k.json'), os.path.join(work, 'logs/20261209-195445-498/log.prev.txt'))
+        os.symlink(os.path.join(work, 'logs/20261209-195445-498'), os.path.join(work, 'logs/20261209-000000-000'))
         r = self.run_kit('pacote')
         txts = [n for n in os.listdir(downloads) if n.endswith('.txt')]
         zips = [n for n in os.listdir(downloads) if n.endswith('.zip')]

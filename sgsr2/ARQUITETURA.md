@@ -6,7 +6,7 @@ de evidência do handoff. "Código" aponta para arquivos de `nxnative/dm/android
 ## 1. Ordem do quadro
 
 ```
-cena do jogo (draws do replay, render 1280x720..1600x900)
+cena do jogo (draws do replay, render observado 960x540..1600x900)
   └─ tonemapper ─ FXAA (fs 8c4b1b9a9a98ab61) ─ upscale do jogo (fs bf89a9ea913b4025)  ← o SGSR 2 entra AQUI, no lugar deste draw
                                                    └─ HUD / UI do jogo (draws seguintes, já na resolução de saída)
                                                         └─ filtro de apresentação do N+ (FSR 1 / SGSR 1, opcional)
@@ -22,8 +22,7 @@ cena do jogo (draws do replay, render 1280x720..1600x900)
 - COMPROVADO_CODIGO, chaves independentes:
   - SGSR 2: página própria no menu de gráficos nativo; chaves `sgsr2_*` em `graphics.settings`;
   - LSFG: página "Frame generation (LSFG)" do N+, sem mudança.
-- COMPROVADO_RUNTIME (harness lavapipe, 63/63, 0 erros de validação): a mesma ordem.
-- PENDENTE: confirmação no aparelho.
+- COMPROVADO_TESTE: o harness lavapipe exercita a sequência de dispatch, histórico e blit sobre entradas sintéticas. COMPROVADO_DEVICE: a ordem dos passes do jogo vem dos relatórios do aparelho. [Relatório](reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md#L502)
 
 ## 2. Pontos de gancho no replay
 
@@ -81,7 +80,7 @@ COMPROVADO_CODIGO (`vk_sgsr2_process_frame`):
   - corte de câmera (um ponto no centro da tela, a 1000 unidades da câmera, anda mais de ¼ da tela entre dois quadros);
   - quadro parcial.
 - **Reset nas imagens:** lumas e cores são limpas, mais uma barreira.
-- **Resolução dinâmica** (o DQXI vai de 1280×720 a 1600×900): as imagens de render têm o tamanho da textura, e o retângulo de cada
+- **Resolução dinâmica** (já se observou de 960×540 a 1600×900): as imagens de render têm o tamanho da textura, e o retângulo de cada
   quadro ocupa o canto superior esquerdo.
   - `prev_render_size` e `alloc_size_rcp` deixam o histórico sobreviver à troca.
   - Sem isso, o teste 6 no aparelho (motor do laboratório) recriava as imagens 179 vezes em 90 s (REPORTADO no log).
@@ -143,7 +142,7 @@ SGSR2 ident: frame_id <presente> pass_id <subpasse> role <papel> res_uid <n> [(C
 
 ## 9. Memória e desempenho
 
-INFERIDO (conta das imagens que o código cria):
+ESTIMADO pelo tamanho e formato das imagens que o código cria:
 
 | Resolução | Por pixel | 1600×900 → 1920×1080 | 1600×900 → 2560×1440 |
 |---|---|---|---|
@@ -153,7 +152,7 @@ INFERIDO (conta das imagens que o código cria):
 
 Sem RCAS, a saída cai para 24 B/px (−15,8 MiB em 1080p).
 
-**Medição** (PENDENTE no Adreno 750):
+**Medição** (COMPROVADO_DEVICE para o rev .3; variantes de 10/12 pendentes no aparelho):
 - `device/dqxi_sgsr2.sh diag-ligar` liga `DM_VK_SGSR2_TIMING`;
 - o log ganha uma linha a cada 5 s com o tempo de GPU de convert, activate, upscale e RCAS (`vk_sgsr2_timing_last`);
 - `dqxi_sgsr2.sh log` resume.
@@ -238,13 +237,11 @@ replay ──► cena WxH ──► [SGSR 2 ligado] convert → activate → ups
 - **`r.VSync` fica como está.** O ritmo de apresentação já é do N+ (swapchain e `nvn.SyncInterval`); mexer nos dois seria brigar com ele.
 - **Opções de escala fixas (100/85/75/67%) não foram expostas.** Não há implementação real por trás delas no rev `.3`, e a missão pede não
   mostrar opção sem efeito. As escolhas "Mais leve (−15%/−30%)" baixam os orçamentos, o que faz o UE reduzir a cena mais cedo.
-- **Qualidade de reconstrução.** Só a variante de 3 passes (compute) com reprojeção por profundidade está implementada e testada no
-  lavapipe. As variantes 2 passes FS/CS não foram portadas, então não aparecem no menu.
+- **Qualidade de reconstrução.** O rev .3 usa três passes compute. Nesta branch, dois passes compute são uma opção experimental de inicialização, com A/B sintético. A variante FS permanece pendente.
 
 ### 12.3 Limites conhecidos
 
-- O piso da resolução dinâmica do jogo (visto 1280×720 de 1600×900, 80% por eixo, em capturas anteriores: REPORTADO) limita o quanto a
-  cena pode encolher. A varredura `DM_UE_CVAR_SCAN=1` serve para achar o `MinScreenPercentage` com o mesmo tipo de portão.
+- COMPROVADO_DEVICE: a menor cena observada foi 960×540 de 1600×900 (60% por eixo); os 1280×720 das capturas anteriores eram outra observação. A configuração universal de `MinScreenPercentage` permanece PENDENTE. [Medição](reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md#L535)
 - Se o jogo estiver limitado por CPU ou replay, baixar a resolução não sobe o FPS. A matriz separa isso (`work_p95`, `replay_ms`).
 - O Peanuts relata 48–49 FPS no Snapdragon 8 Gen 2 com 60 FPS e resolução dinâmica: o ajuste dos orçamentos sozinho não garante 60.
 
@@ -287,3 +284,10 @@ GitHub Actions (sgsr2-engine.yml)            celular (Termux, depuração Wi-Fi 
 - O `run-as` no One UI, o lugar dos saves e a captura Vulkan com o driver do N+ (adrenotools) são PENDENTE.
 - RenderDoc precisa de um PC (BLOQUEADO sem notebook). GFXReconstruct pode capturar no próprio celular, mas ainda não foi testado.
 
+
+
+## Experimentos de 10/12
+
+COMPROVADO_CODIGO — O caminho usual continua em 3CS. `DM_VK_SGSR2_VARIANT=2cs` habilita o par convert2/upscale2. `thermal` habilita a troca experimental por headroom com histerese (0,85/0,75). Diagnóstico de imagem usa 3CS e a transição invalida o histórico. `DM_VK_SGSR2_GROUP=16x16|32x8` especializa apenas 2CS; o grupo usual é 8×8. `DM_VK_SGSR2_RCAS_FP16=1` usa aritmética mista se o recurso Vulkan foi habilitado. [Inicialização](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dcd5d209993d3137fda9be33219419e11c3b315c/sgsr2/patches/nplus-3.7.6-sgsr2.patch#L910)
+
+COMPROVADO_CODIGO — `DM_VK_SGSR2_RESIDUAL=1` faz busca local condicionada a confiança no activate 3CS. `DM_VK_SGSR2_OUTPUT_WIDTH=1728|1600` reconstrói para uma saída intermediária quando o alvo final é 1080p e o retângulo cabe; o blit final linear ocorre antes do HUD. `DM_VK_SGSR2_CPU_TIMING=1` acrescenta uma janela de tempo da thread de present a `[pace]`. Todas as opções são desligadas por padrão. [Auditoria e protocolo](reports/2026-12-10/CODEX_DEEP_AUDIT.md)

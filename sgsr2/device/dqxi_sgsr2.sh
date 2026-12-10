@@ -30,6 +30,7 @@
 #                                  'ultimo' desfaz só a última mudança
 #   log                            copia log.txt e log.prev.txt e separa as linhas do SGSR 2 e do 60 FPS/resolução
 #   pacote                         junta os logs e medições em Downloads (dqxi-logs-<data>.txt e .zip) para mandar para análise
+#   ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo> <valor>  aplica uma opção experimental com backup, com o jogo fechado
 #   bench <rótulo> [segundos]      mede uma rodada com o jogo ABERTO e parado na cena de teste (padrão 90 s): amostra GPU, CPU,
 #                                  temperatura a cada 5 s, recorta o log da rodada e grava resultado.txt + uma linha em
 #                                  ~/dqxi-sgsr2/bench/matriz.tsv (rótulos sugeridos: A-30-100, B-60-100, C-60-dinamica...)
@@ -483,6 +484,23 @@ env_edit() {   # env_edit <regex das chaves> [linhas novas...]: tira as chaves e
   echo "backup: $backup"
 }
 
+cmd_ensaio() {
+  local key
+  [[ $# == 2 ]] || fail "uso: ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo> <valor>"
+  case "$1/$2" in
+    variante/2cs|variante/3cs|variante/thermal) key=DM_VK_SGSR2_VARIANT ;;
+    saida/1600|saida/1728|saida/1920) key=DM_VK_SGSR2_OUTPUT_WIDTH ;;
+    grupo/8x8|grupo/16x16|grupo/32x8) key=DM_VK_SGSR2_GROUP ;;
+    cpu/0|cpu/1) key=DM_VK_SGSR2_CPU_TIMING ;;
+    residual/0|residual/1) key=DM_VK_SGSR2_RESIDUAL ;;
+    rcas16/0|rcas16/1) key=DM_VK_SGSR2_RCAS_FP16 ;;
+    ritmo/40|ritmo/60) key=DM_FPS_PIN ;;
+    turbo/auto|turbo/need|turbo/1) key=DM_GPU_TURBO ;;
+    *) fail "opção ou valor desconhecido (variante 2cs/3cs/thermal, saida 1600/1728/1920, grupo 8x8/16x16/32x8, cpu/residual/rcas16 0/1, turbo 1/auto/need, ritmo 40/60)" ;;
+  esac
+  env_edit "$key" "$key=$2"
+}
+
 cmd_ident() {
   local on="$1"
   if [[ "$on" == 1 ]]; then env_edit "$DIAG_KEYS" DM_VK_SGSR2_IDENT=1 DM_VK_SGSR2_TIMING=1; else env_edit "$DIAG_KEYS"; fi
@@ -596,10 +614,11 @@ case "${1:-}" in
   diag-desligar) cmd_ident 0 ;;
   restaurar-env) shift; cmd_restaurar_env "$@" ;;
   log) cmd_log ;;
+  ensaio) shift; cmd_ensaio "$@" ;;
   bench) shift; cmd_bench "$@" ;;
   varredura-ligar) cmd_scan 1 ;;
   varredura-desligar) cmd_scan 0 ;;
   relogio-antigo) cmd_tick antigo ;;
   relogio-perfil) cmd_tick perfil ;;
-  *) sed -n '2,43p' "$0"; exit 1 ;;
+  *) sed -n '2,/^$/ { /^$/q; /^#/p; }' "$0"; exit 1 ;;
 esac

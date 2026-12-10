@@ -91,6 +91,18 @@ class BenchParse(unittest.TestCase):
             self.assertEqual(first['tick_mhz'], '614.4')
             self.assertIn('rodada: B-60-dinamica', read(os.path.join(d, 'resultado.txt')))
 
+    def test_thermal_bands_and_optional_cpu(self):
+        base = next(line for line in LOG if '[pace]' in line)
+        windows = [base.replace('0.42', str(t)).replace('48.2 fps', f'{fps} fps')
+                   for t, fps in ((-1, 30), (0.84, 60), (0.85, 60), (0.91, 30), (0.92, 40))]
+        windows[-1] += ', cpu_span p50=4.00/p95=6.25 ms (n=64)'
+        bands = bp.thermal_summary(bp.parse_log(windows)['pace'])
+        self.assertEqual(len(bands), 4)
+        self.assertIn('0.85–0.92: 2 janelas; 40.0 fps', bands[2])
+        self.assertIn('CPU span p95 médio - ms', bands[1])
+        self.assertIn('>=0.92: 1 janelas; 40.0 fps', bands[3])
+        self.assertIn('6.2 ms', bands[3])
+
     def test_empty_round_warns(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, 'log-trecho.txt'), 'w').close()

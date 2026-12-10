@@ -1,10 +1,11 @@
 diff --git a/nxnative/dm/LICENSE.sgsr2.txt b/nxnative/dm/LICENSE.sgsr2.txt
 new file mode 100644
-index 0000000..fdd3833
+index 0000000..adfacea
 --- /dev/null
 +++ b/nxnative/dm/LICENSE.sgsr2.txt
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
++Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
 +
 +Redistribution and use in source and binary forms, with or without
 +modification, are permitted provided that the following conditions are met:
@@ -119,7 +120,7 @@ index 795093b..145947a 100644
  // ---------------- memory pools: GPU address = CPU address ----------------
  typedef struct { uint64_t lo, hi; } pool_ent;
 diff --git a/nxnative/dm/android/gfx_vk.h b/nxnative/dm/android/gfx_vk.h
-index 2e43af2..5928781 100644
+index 2e43af2..c533d18 100644
 --- a/nxnative/dm/android/gfx_vk.h
 +++ b/nxnative/dm/android/gfx_vk.h
 @@ -41,7 +41,7 @@ extern _Atomic uint64_t g_pkg_n, g_pkg_bytes, g_pkg_ns;
@@ -131,11 +132,28 @@ index 2e43af2..5928781 100644
      X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
      X(vkCmdBindTransformFeedbackBuffersEXT) X(vkCmdBeginTransformFeedbackEXT) X(vkCmdEndTransformFeedbackEXT) X(vkCmdDrawIndirectByteCountEXT) X(vkCmdDrawIndirectCount) X(vkCmdDrawIndexedIndirectCount) \
      X(vkGetRefreshCycleDurationGOOGLE) X(vkGetPastPresentationTimingGOOGLE)
+@@ -51,6 +51,7 @@ VK_FNS(VK_DECL) VK_DEV_FNS(VK_DECL)
+ // ---- device ----
+ typedef struct {
+     VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf;
++    VkBool32 sgsr2_float16;
+     VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties mem;
+     VkPipelineCache pcache;
+     int has_bc, has_astc, has_gs, has_gs_pointsize, has_depth_clip_ctl, has_custom_border, has_robust2, has_xfb, has_imageless, has_dtiming, has_dynrender, has_timeline, has_draw_count, is_turnip, has_divisor;
 diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
-index f900a54..745f1a4 100644
+index f900a54..d8c94c4 100644
 --- a/nxnative/dm/android/gfx_vk_core.c
 +++ b/nxnative/dm/android/gfx_vk_core.c
-@@ -2059,7 +2059,26 @@ void mtl_exec_rest(const uint64_t *h, int n) { (void)h; (void)n; }
+@@ -247,6 +247,8 @@ void vk_init(void) {
+     VkPhysicalDeviceVulkan11Features f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
+     VkPhysicalDeviceFeatures2 ff = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, v12 ? (void *)&f11 : xs};
+     vkGetPhysicalDeviceFeatures2(V.pd, &ff);
++    V.sgsr2_float16 = v12 ? f12.shaderFloat16 :
++        featx(xf, nxf, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES)[0];
+     // without timeline semaphores (Vulkan 1.1 drivers: the Adreno 618 / 619 of 2021, 512.530) each submission signals a fence of a ring instead (slots_init).
+     // DM_VK_X_FENCES=1 (start-up): the fences on a device that has them; with DM_VK_X_BC_CPU=1 below, a device of today stands in for those drivers
+     { const char *e = getenv("DM_VK_X_FENCES");
+@@ -2059,7 +2061,26 @@ void mtl_exec_rest(const uint64_t *h, int n) { (void)h; (void)n; }
  typedef struct cpend { uint64_t fence, frame; post_op *ops; int n; int slot, rslot; int npass; pass_meta pmeta[PASSQ]; struct cpend *next; } cpend;
  static cpend *g_ch, *g_ct; static pthread_mutex_t g_cmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ccv = PTHREAD_COND_INITIALIZER;
  uint64_t guest_ns(void);
@@ -163,7 +181,7 @@ index f900a54..745f1a4 100644
  // GPU time per NVN frame (the sum of its submissions' timestamp spans), for the timing line's GPU column: the frame a submission belongs to is the one being replayed
  static uint64_t g_cur_frame, g_frame_gpu[64], g_frame_gpu_of[64];
  void mtl_set_frame(uint64_t f) { __atomic_store_n(&g_cur_frame, f, __ATOMIC_RELAXED); }
-@@ -2111,8 +2130,9 @@ static void *completion_main(void *a) {
+@@ -2111,8 +2132,9 @@ static void *completion_main(void *a) {
          // also catches a counter wrap (a driver with fewer valid timestamp bits) and slow drift; a report then never lands past the guest clock.
          static uint64_t g_ts_o; static int g_ts_set; uint64_t ts_end = now;
          if (tend) {
@@ -175,7 +193,7 @@ index f900a54..745f1a4 100644
              ts_end = g_ts_o + qe;
          }
          for (int i = 0; i < c->n; i++) {
-@@ -2123,7 +2143,7 @@ static void *completion_main(void *a) {
+@@ -2123,7 +2145,7 @@ static void *completion_main(void *a) {
              // frame that took 33 ms and raised the resolution. A report without a usable query takes the submission's end on the same map.
              uint64_t ts = ts_end, tq = 0;
              if (o->q >= 0 && tend && vkGetQueryPoolResults(V.dev, g_cq, (uint32_t)o->q, 1, 8, &tq, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && tq && tq <= tend)
@@ -216,10 +234,10 @@ index eacc165..88f57e9 100644
      VkCommandBuffer cb = vk_cmd();
 diff --git a/nxnative/dm/android/gfx_vk_exec_sgsr2.inc b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
 new file mode 100644
-index 0000000..9a6acdd
+index 0000000..613459e
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_exec_sgsr2.inc
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,577 @@
 +// SGSR2 in place of a game's own upscale draw (DM_VK_SGSR2=1, read at the first draw). What to replace and where the camera is come from the
 +// game profile's env rows, not from code (no title IDs here):
 +//   DM_VK_SGSR2_FS=<key>            the fragment shader of the game's upscale draw (one full-screen draw from the scene's colour into the output)
@@ -270,6 +288,7 @@ index 0000000..9a6acdd
 +    float sharp;   // DM_VK_SGSR2_SHARP, 0-1
 +    uint32_t debug, timing;   // DM_VK_SGSR2_DEBUG (0-4), DM_VK_SGSR2_TIMING
 +    // the output size SGSR2 holds to (sg_try_upscale), whether that one enlarges, and the presents in a row with a draw of another size and none of it
++    uint32_t reconstruct_width;
 +    uint32_t out_w, out_h; int out_up; uint64_t other_present, other_n, relocks;
 +    int ident, unconfigured; uint32_t last_rw, last_rh;   // N+ port: DM_VK_SGSR2_IDENT; no profile row; the last render rectangle (menu status)
 +    int mon; uint64_t mon_fs;   // N+ port rev .3: the scene monitor (sg_scene_note) and the upscale draw it watches while SGSR 2 is off
@@ -342,6 +361,13 @@ index 0000000..9a6acdd
 +    g_sg.sharp = live_sharp >= 0 ? (float)live_sharp / 100.0f : sh ? (float)atof(sh) : 0.0f;
 +    if (!(g_sg.sharp > 0.0f)) g_sg.sharp = 0.0f; else if (g_sg.sharp > 1.0f) g_sg.sharp = 1.0f;
 +    { long v2 = live_dbg >= 0 ? live_dbg : dbg ? strtol(dbg, NULL, 10) : 0; g_sg.debug = v2 > 0 && v2 <= 4 ? (uint32_t)v2 : 0; }
++    const char *width = getenv("DM_VK_SGSR2_OUTPUT_WIDTH");
++    g_sg.reconstruct_width = width && !strcmp(width, "1600") ? 1600 : width && !strcmp(width, "1728") ? 1728 : 0;
++    if (g_sg.reconstruct_width) {
++        VkFormatProperties props;
++        vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R16G16B16A16_SFLOAT, &props);
++        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) g_sg.reconstruct_width = 0;
++    }
 +    g_sg.timing = tm && !strcmp(tm, "1");
 +    if (!g_sg.fs || !g_sg.view_fs || g_sg.view_reg < 0 || g_sg.view_reg >= 16 || g_sg.w2c < 0 || g_sg.v2c < 0 || g_sg.w2c % 4 || g_sg.v2c % 4 ||
 +        g_sg.w2c + 64 > 1024 || g_sg.v2c + 64 > 1024 || g_sg.reversed < 0) {
@@ -361,15 +387,36 @@ index 0000000..9a6acdd
 +static inline void sg_live(void) {
 +    if (__builtin_expect(atomic_load_explicit(&g_sg_gen, memory_order_relaxed) != g_sg_gen_seen, 0)) g_sg.read = 0;
 +}
-+// The graphics menu's status line (graphics_android.c): 0 off, 1 upscaling, 2 on and waiting for a frame it can take, -1 cannot run here
++// Only the replay reads g_sg and g_tex_frame. The menu copies the published state under a short lock.
++typedef struct { int state; uint32_t rw, rh, dw, dh; uint64_t skips; } sg_status_t;
++static pthread_mutex_t g_sg_status_mu = PTHREAD_MUTEX_INITIALIZER;
++static sg_status_t g_sg_status;
++static _Atomic uint64_t g_sg_seen_present;
++static void sg_publish_status(void) {
++    sg_status_t next = {0};
++    if (g_sg.failed) next.state = -1;
++    else if (g_sg.unconfigured) next.state = -2;
++    else if (g_sg.on) {
++        next.state = g_sg.done && g_sg.done_present + 2 >= g_tex_frame + 1 ? 1 : 2;
++        next.rw = g_sg.last_rw; next.rh = g_sg.last_rh; next.dw = g_sg.out_w; next.dh = g_sg.out_h;
++        if (next.state == 2) for (int i = 0; i < SG_REASONS; ++i) next.skips += g_sg.skipped[i];
++    }
++    pthread_mutex_lock(&g_sg_status_mu);
++    g_sg_status = next;
++    pthread_mutex_unlock(&g_sg_status_mu);
++}
 +int vk_sgsr2_status(char *buf, size_t n) {
-+    int st; uint64_t sk = 0; for (int i = 0; i < SG_REASONS; i++) sk += g_sg.skipped[i];
-+    if (g_sg.failed) { st = -1; snprintf(buf, n, "Unavailable: Vulkan pipelines failed"); }
-+    else if (g_sg.unconfigured) { st = -1; snprintf(buf, n, "No SGSR 2 profile for this game"); }
-+    else if (!g_sg.on) { st = 0; snprintf(buf, n, "Off"); }
-+    else if (g_sg.done && g_sg.done_present + 2 >= g_tex_frame + 1) { st = 1; snprintf(buf, n, "Active %ux%u -> %ux%u", g_sg.last_rw, g_sg.last_rh, g_sg.out_w, g_sg.out_h); }
-+    else { st = 2; snprintf(buf, n, "Waiting (%llu frames by game)", (unsigned long long)sk); }
-+    return st;
++    pthread_mutex_lock(&g_sg_status_mu);
++    sg_status_t s = g_sg_status;
++    pthread_mutex_unlock(&g_sg_status_mu);
++    switch (s.state) {
++    case -2: snprintf(buf, n, "No SGSR 2 profile for this game"); return -1;
++    case -1: snprintf(buf, n, "Unavailable: Vulkan pipelines failed"); break;
++    case 1: snprintf(buf, n, "Active %ux%u -> %ux%u", s.rw, s.rh, s.dw, s.dh); break;
++    case 2: snprintf(buf, n, "Waiting (%llu frames by game)", (unsigned long long)s.skips); break;
++    default: snprintf(buf, n, "Off"); break;
++    }
++    return s.state;
 +}
 +
 +// DM_VK_SGSR2_IDENT=1: the Vulkan identity of each SGSR2 input and output (res_uid: one number per VkImage + memory + description, a new one when a
@@ -476,7 +523,7 @@ index 0000000..9a6acdd
 +    uint64_t p = atomic_load_explicit(&g_scene.present, memory_order_relaxed);
 +    *rw = atomic_load_explicit(&g_scene.rw, memory_order_relaxed); *rh = atomic_load_explicit(&g_scene.rh, memory_order_relaxed);
 +    *aw = atomic_load_explicit(&g_scene.aw, memory_order_relaxed); *ah = atomic_load_explicit(&g_scene.ah, memory_order_relaxed);
-+    return p && p + 120 >= g_tex_frame + 1 && *aw && *ah;
++    return p && p + 120 >= atomic_load_explicit(&g_sg_seen_present, memory_order_relaxed) && *aw && *ah;
 +}
 +static void sg_scene_note(uint32_t rw, uint32_t rh, uint32_t aw, uint32_t ah) {
 +    if (!g_sg.mon || atomic_load_explicit(&g_scene.present, memory_order_relaxed) == g_tex_frame + 1) return;
@@ -577,7 +624,7 @@ index 0000000..9a6acdd
 +}
 +
 +// Before begin_pass: 1 when SGSR2 drew this upscale draw's output (the draw is skipped), 0 to let the game's draw run.
-+static int sg_try_upscale(void) {
++static int sg_record_upscale(void) {
 +    sg_live(); if (!g_sg.read) sg_read();
 +    if (!g_sg.on || g_sg.failed) { if (g_sg.mon && S.sh[1] && S.sh[1]->key == g_sg.mon_fs) sg_scene_off(); return 0; }
 +    if (!S.sh[1] || S.sh[1]->key != g_sg.fs) return 0;
@@ -707,6 +754,10 @@ index 0000000..9a6acdd
 +    in.color = g_sg.cview; in.depth = g_sg.dview;
 +    in.render_width = rw; in.render_height = rh; in.input_width = src->w; in.input_height = src->h;
 +    in.display_width = dw; in.display_height = dh;
++    if (g_sg.reconstruct_width && dw == 1920 && dh == 1080 && rw <= g_sg.reconstruct_width && rh <= g_sg.reconstruct_width * 9 / 16) {
++        in.display_width = g_sg.reconstruct_width;
++        in.display_height = g_sg.reconstruct_width * 9 / 16;
++    }
 +    memcpy(in.clip_to_prev_clip, c2p, sizeof c2p);
 +    in.pre_exposure = 1.0f; in.camera_fov_angle_hor = tan_half; in.camera_near = znear;
 +    in.same_camera = (uint32_t)same; in.min_lerp_contribution = same ? 0.3f : 0.0f;
@@ -724,9 +775,9 @@ index 0000000..9a6acdd
 +    vk_img_barrier_all(cb);
 +    VkImageView out = VK_NULL_HANDLE;
 +    if (!vk_sgsr2_process_frame(g_sg.frame, cb, &in, &out) || !out || !vk_sgsr2_frame_output_image(g_sg.frame)) { sg_skip_why(SG_RECORD, "vk_sgsr2_process_frame refused (see the [RED] line before, if any)"); return 0; }
-+    VkImageBlit r = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)dw, (int32_t)dh, 1}},
++    VkImageBlit r = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {(int32_t)in.display_width, (int32_t)in.display_height, 1}},
 +                     {VK_IMAGE_ASPECT_COLOR_BIT, lv, ly, 1}, {{dx, dy, 0}, {dx + (int32_t)dw, dy + (int32_t)dh, 1}}};
-+    vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(g_sg.frame), VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, VK_FILTER_NEAREST);
++    vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(g_sg.frame), VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r, in.display_width == dw ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 +    vk_img_barrier_all(cb);
 +    dst->gpu_w = 1;
 +    g_sg.done_key = g_sg.cur_key;
@@ -744,33 +795,52 @@ index 0000000..9a6acdd
 +        sg_ident(SG_ROLE_COLOR, src, src->img, src->fmt, src->w, src->h, g_sg.cview, full);
 +        sg_ident(SG_ROLE_DEPTH, dep, dep->img, dep->fmt, dep->w, dep->h, g_sg.dview, full);
 +        sg_ident(SG_ROLE_TARGET, dst, dst->img, dst->fmt, dst->w, dst->h, VK_NULL_HANDLE, full);
-+        sg_ident(SG_ROLE_OUT, NULL, vk_sgsr2_frame_output_image(g_sg.frame), VK_FORMAT_UNDEFINED, dw, dh, out, full);
++        sg_ident(SG_ROLE_OUT, NULL, vk_sgsr2_frame_output_image(g_sg.frame), VK_FORMAT_UNDEFINED, in.display_width, in.display_height, out, full);
 +    }
 +    if (!g_sg.done++) VKLOG("SGSR2: first frame: %ux%u of %ux%u (%s-Z depth %ux%u) -> %ux%u at %d,%d of %ux%u; tan(hfov/2) %.4f, near %g",
 +                            rw, rh, src->w, src->h, g_sg.reversed ? "reverse" : "normal", dep->w, dep->h, dw, dh, dx, dy, tw, th, tan_half, znear);
 +    return 1;
 +}
++
++static int sg_try_upscale(void) {
++    static uint64_t present;
++    static unsigned generation;
++    int was_failed = g_sg.failed;
++    int recorded = sg_record_upscale();
++    if (recorded || present != g_tex_frame + 1 || generation != g_sg_gen_seen || was_failed != g_sg.failed) {
++        present = g_tex_frame + 1;
++        generation = g_sg_gen_seen;
++        atomic_store_explicit(&g_sg_seen_present, present, memory_order_relaxed);
++        if (g_sg.on || g_sg.failed || g_sg.unconfigured || g_sg_status.state) sg_publish_status();
++    }
++    return recorded;
++}
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2.c b/nxnative/dm/android/gfx_vk_sgsr2.c
 new file mode 100644
-index 0000000..fdb4c8a
+index 0000000..4363b11
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2.c
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,262 @@
 +#include "gfx_vk_sgsr2.h"
 +#include "sgsr2_convert_comp.spv.h"
 +#include "sgsr2_activate_comp.spv.h"
 +#include "sgsr2_upscale_comp.spv.h"
 +#include "sgsr2_rcas_comp.spv.h"
++#include "sgsr2_rcas16_comp.spv.h"
 +
++#include "sgsr2_convert2_comp.spv.h"
++#include "sgsr2_upscale2_comp.spv.h"
++#include <stdlib.h>
 +#include <string.h>
 +
-+enum { SGSR2_STAGES = 4 };
++enum { SGSR2_CONVERT2 = 4, SGSR2_UPSCALE2, SGSR2_STAGES };
 +enum { SGSR2_SAMPLED_MAX = 4, SGSR2_STORAGE_MAX = 2 };
 +
 +typedef struct {
 +    VkDescriptorSetLayout set_layout;
 +    VkPipelineLayout pipeline_layout;
 +    VkPipeline pipeline;
++    uint32_t group[2];
 +    uint32_t sampled_count;
 +    uint32_t storage_count;
 +} sgsr2_stage_t;
@@ -830,6 +900,19 @@ index 0000000..fdb4c8a
 +         VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", NULL},
 +        s->pipeline_layout, VK_NULL_HANDLE, -1
 +    };
++    s->group[0] = s->group[1] = 8;
++    const VkSpecializationMapEntry entries[2] = {{0,0,sizeof(uint32_t)}, {1,sizeof(uint32_t),sizeof(uint32_t)}};
++    VkSpecializationInfo specialization = {2, entries, sizeof s->group, s->group};
++    if (s == &g_sgsr2.stage[SGSR2_CONVERT2] || s == &g_sgsr2.stage[SGSR2_UPSCALE2]) {
++        const char *group = getenv("DM_VK_SGSR2_GROUP");
++        if (group && V.props.limits.maxComputeWorkGroupInvocations >= 256) {
++            if (!strcmp(group, "16x16") && V.props.limits.maxComputeWorkGroupSize[0] >= 16 && V.props.limits.maxComputeWorkGroupSize[1] >= 16)
++                s->group[0] = s->group[1] = 16;
++            if (!strcmp(group, "32x8") && V.props.limits.maxComputeWorkGroupSize[0] >= 32)
++                s->group[0] = 32;
++        }
++        ci.stage.pSpecializationInfo = &specialization;
++    }
 +    r = vkCreateComputePipelines(V.dev, V.pcache, 1, &ci, NULL, &s->pipeline);
 +    vkDestroyShaderModule(V.dev, shader, NULL);
 +    if (r) goto fail;
@@ -870,12 +953,24 @@ index 0000000..fdb4c8a
 +        g_sgsr2.failed = 1;
 +        return 0;
 +    }
-+    g_sgsr2.rcas = sgsr2_make_stage(&g_sgsr2.stage[3], "rcas", sgsr2_rcas_comp_spv, sizeof sgsr2_rcas_comp_spv, 1, 1);
++    const char *fp16 = getenv("DM_VK_SGSR2_RCAS_FP16");
++    if (V.sgsr2_float16 && fp16 && !strcmp(fp16, "1"))
++        g_sgsr2.rcas = sgsr2_make_stage(&g_sgsr2.stage[3], "rcas16", sgsr2_rcas16_comp_spv, sizeof sgsr2_rcas16_comp_spv, 1, 1);
++    if (!g_sgsr2.rcas) g_sgsr2.rcas = sgsr2_make_stage(&g_sgsr2.stage[3], "rcas", sgsr2_rcas_comp_spv, sizeof sgsr2_rcas_comp_spv, 1, 1);
 +    if (!g_sgsr2.rcas) VKLOG("SGSR2: no RCAS pass: sharpening (DM_VK_SGSR2_SHARP) stays off; the three passes run");
++    const char *variant = getenv("DM_VK_SGSR2_VARIANT");
++    if (variant && (!strcmp(variant, "2cs") || !strcmp(variant, "thermal"))) {
++        if (sgsr2_make_stage(&g_sgsr2.stage[SGSR2_CONVERT2], "convert2", sgsr2_convert2_comp_spv, sizeof sgsr2_convert2_comp_spv, 4, 2) &&
++            sgsr2_make_stage(&g_sgsr2.stage[SGSR2_UPSCALE2], "upscale2", sgsr2_upscale2_comp_spv, sizeof sgsr2_upscale2_comp_spv, 3, 2))
++            VKLOG("SGSR2: experimental 2cs ready");
++        else VKLOG("SGSR2: 2cs unavailable, using 3cs");
++    }
 +    g_sgsr2.ready = 1;
 +    VKLOG("SGSR2 three-pass compute pipelines created (descriptor layouts ready; dispatch is caller-controlled)");
 +    return 1;
 +}
++
++int vk_sgsr2_two_pass_available(void) { return g_sgsr2.stage[SGSR2_UPSCALE2].pipeline != VK_NULL_HANDLE; }
 +
 +int vk_sgsr2_rcas_available(void) { return g_sgsr2.ready && g_sgsr2.rcas; }
 +
@@ -933,7 +1028,7 @@ index 0000000..fdb4c8a
 +    vkUpdateDescriptorSets(V.dev, 1 + sampled_count + storage_count, writes, 0, NULL);
 +    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline);
 +    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, stage->pipeline_layout, 0, 1, &set, 0, NULL);
-+    vkCmdDispatch(cb, (width + 7) / 8, (height + 7) / 8, 1);
++    vkCmdDispatch(cb, (width + stage->group[0] - 1) / stage->group[0], (height + stage->group[1] - 1) / stage->group[1], 1);
 +    vk_img_barrier_all(cb);
 +    return 1;
 +}
@@ -947,7 +1042,7 @@ index 0000000..fdb4c8a
 +    const VkImageView sampled[4] = {opaque_color, color, depth, velocity};
 +    const VkSampler sampler[4] = {s->nearest_border, s->nearest_border, s->nearest_border, s->nearest_border};
 +    const VkImageView storage[2] = {ycocg_output, motion_depth_alpha_output};
-+    return sgsr2_dispatch(0, cb, params, params_offset, sampled, sampler, 4,
++    return sgsr2_dispatch(s->two_pass ? SGSR2_CONVERT2 : 0, cb, params, params_offset, sampled, sampler, 4,
 +                          storage, 2, render_width, render_height);
 +}
 +
@@ -973,7 +1068,7 @@ index 0000000..fdb4c8a
 +    const VkImageView sampled[3] = {previous_history_output, motion_depth_clip_alpha, ycocg_color};
 +    const VkSampler sampler[3] = {s->linear_edge, s->linear_edge, s->nearest_edge};
 +    const VkImageView storage[2] = {history_output, scene_color_output};
-+    return sgsr2_dispatch(2, cb, params, params_offset, sampled, sampler, 3,
++    return sgsr2_dispatch(s->two_pass ? SGSR2_UPSCALE2 : 2, cb, params, params_offset, sampled, sampler, 3,
 +                          storage, 2, display_width, display_height);
 +}
 +
@@ -990,10 +1085,10 @@ index 0000000..fdb4c8a
 +}
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2.h b/nxnative/dm/android/gfx_vk_sgsr2.h
 new file mode 100644
-index 0000000..ebeacb0
+index 0000000..f334e31
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2.h
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,85 @@
 +#pragma once
 +#include "gfx_vk.h"
 +#include <stddef.h>
@@ -1014,7 +1109,7 @@ index 0000000..ebeacb0
 +    uint32_t same_camera;
 +    uint32_t reset;
 +    uint32_t depth_reversed;       /* convert: 1 for reverse-Z device depth */
-+    uint32_t _std140_padding;
++    uint32_t residual;
 +    /* activate, upscale: the render-resolution intermediates are allocated at the input textures' size, and the render rectangle
 +     * (dynamic resolution) fills their top-left render_size this frame and prev_render_size the frame before; no new images, and
 +     * the display-resolution history stays valid, when the rectangle changes */
@@ -1035,6 +1130,7 @@ index 0000000..ebeacb0
 +/* Create the embedded compute pipelines (Qualcomm's three, and RCAS). Safe to call more than once. RCAS is optional: when it cannot
 + * be made, the three passes still run (vk_sgsr2_rcas_available says which). */
 +int vk_sgsr2_init(void);
++int vk_sgsr2_two_pass_available(void);
 +int vk_sgsr2_rcas_available(void);
 +void vk_sgsr2_destroy(void);
 +
@@ -1047,7 +1143,7 @@ index 0000000..ebeacb0
 + * A LINEAR sampler on an R32_UINT view is invalid Vulkan (VUID-vkCmdDispatch-magFilter-04553:
 + * integer formats have no SAMPLED_IMAGE_FILTER_LINEAR feature).
 + */
-+typedef struct { VkSampler nearest_border, nearest_edge, linear_edge; } vk_sgsr2_samplers_t;
++typedef struct { VkSampler nearest_border, nearest_edge, linear_edge; int two_pass; } vk_sgsr2_samplers_t;
 +
 +/*
 + * Record one of the Qualcomm SGSR2 compute stages in the caller's command buffer.
@@ -1080,10 +1176,10 @@ index 0000000..ebeacb0
 +    uint32_t display_width, uint32_t display_height);
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.c b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
 new file mode 100644
-index 0000000..8b9e4d6
+index 0000000..b6bf2fa
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,594 @@
 +#ifndef _POSIX_C_SOURCE
 +#define _POSIX_C_SOURCE 199309L   /* clock_gettime (DM_VK_SGSR2_TIMING), for a strict C11 build such as the test harness */
 +#endif
@@ -1127,6 +1223,7 @@ index 0000000..8b9e4d6
 +    int out_sharp;                             /* the last output is RCAS's */
 +    uint32_t history_read;
 +    int history_valid;
++    int residual, thermal_policy, hot;
 +    float prev_jitter[2];                      /* the jitter of the last frame recorded */
 +    vk_sgsr2_samplers_t samplers;
 +    int resources_ready;
@@ -1322,6 +1419,10 @@ index 0000000..8b9e4d6
 +        free(f);
 +        return NULL;
 +    }
++    const char *variant = getenv("DM_VK_SGSR2_VARIANT");
++    f->thermal_policy = variant && !strcmp(variant, "thermal");
++    const char *residual = getenv("DM_VK_SGSR2_RESIDUAL");
++    f->residual = residual && !strcmp(residual, "1");
 +    return f;
 +}
 +
@@ -1355,6 +1456,7 @@ index 0000000..8b9e4d6
 +    double period_ns; uint64_t mask;
 +    unsigned next;             /* the next slot to use */
 +    int pending[SGSR2_TS_SLOTS], passes[SGSR2_TS_SLOTS], age[SGSR2_TS_SLOTS];
++    int two_pass[SGSR2_TS_SLOTS];
 +    float ms[4][SGSR2_TS_WIN]; int n[4];
 +    float last[4]; int last_passes;
 +    unsigned timed, skipped, lost;
@@ -1404,6 +1506,7 @@ index 0000000..8b9e4d6
 +        }
 +        for (int p = 0; p < g_ts.passes[s]; p++) {
 +            float ms = (float)((double)((r[p + 1][0] - r[p][0]) & g_ts.mask) * g_ts.period_ns / 1.0e6);
++            if (p == 1 && g_ts.two_pass[s]) ms = 0.0f;  /* activate omitted */
 +            g_ts.last[p] = ms;
 +            if (g_ts.n[p] < SGSR2_TS_WIN) g_ts.ms[p][g_ts.n[p]++] = ms;
 +        }
@@ -1443,7 +1546,7 @@ index 0000000..8b9e4d6
 +        !f->samplers.nearest_edge || !in->render_width || !in->render_height ||
 +        !in->display_width || !in->display_height) return 0;
 +    if (!in->real_game_frame || !in->same_scene_inputs_valid ||
-+        !(in->depth_is_normal_z ^ in->depth_reversed) || !in->camera_reprojection_valid) {
++        ((in->depth_is_normal_z | in->depth_reversed) != 1u || in->depth_is_normal_z == in->depth_reversed) || !in->camera_reprojection_valid) {
 +        VKLOG("[RED] SGSR2 input gate: require a real game frame, matching scene color/depth, one known depth convention (normal or reverse Z), and validated camera reprojection");
 +        return 0;
 +    }
@@ -1482,7 +1585,16 @@ index 0000000..8b9e4d6
 +    /* From here commands can land in cb. The history counts as valid again only after all three
 +     * passes were recorded: a partial frame (say convert recorded, activate refused) would otherwise
 +     * leave a cleared or half-written history that the next frame reads as continuous. */
-+    const int history_was_valid = f->history_valid;
++    if (f->thermal_policy && vk_sgsr2_two_pass_available()) {
++        extern float dm_sgsr2_thermal(void);
++        float headroom = dm_sgsr2_thermal();
++        int hot = headroom >= (f->hot ? 0.75f : 0.85f);
++        if (hot != f->hot) VKLOG("SGSR2: thermal %.2f, selected %s", (double)headroom, hot ? "2cs" : "3cs");
++        f->hot = hot;
++    }
++    const int two_pass = vk_sgsr2_two_pass_available() && !in->debug_mode && (!f->thermal_policy || f->hot);
++    const int history_was_valid = f->history_valid && two_pass == f->samplers.two_pass;
++    f->samplers.two_pass = two_pass;
 +    f->history_valid = 0;
 +
 +    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
@@ -1554,6 +1666,7 @@ index 0000000..8b9e4d6
 +    f->prev_jitter[0] = in->jitter_offset[0];
 +    f->prev_jitter[1] = in->jitter_offset[1];
 +    memcpy(params.clip_to_prev_clip, in->clip_to_prev_clip, sizeof params.clip_to_prev_clip);
++    params.residual = f->residual && !in->velocity;
 +    params.pre_exposure = in->pre_exposure;
 +    params.camera_fov_angle_hor = in->camera_fov_angle_hor;
 +    params.camera_near = in->camera_near;
@@ -1585,7 +1698,7 @@ index 0000000..8b9e4d6
 +    VkImageView scene_output_view = f->scene_output.view;
 +
 +#define SGSR2_TS(i) do { if (ts_slot >= 0) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_ts.pool, (uint32_t)(ts_slot * SGSR2_TS_PER + (i))); } while (0)
-+    if (ts_slot >= 0) { g_ts.pending[ts_slot] = 1; g_ts.passes[ts_slot] = sharpen ? 4 : 3; g_ts.age[ts_slot] = 0; }
++    if (ts_slot >= 0) { g_ts.two_pass[ts_slot] = two_pass; g_ts.pending[ts_slot] = 1; g_ts.passes[ts_slot] = sharpen ? 4 : 3; g_ts.age[ts_slot] = 0; }
 +    SGSR2_TS(0);
 +    if (!vk_sgsr2_dispatch_convert(cb, params_buffer, params_offset, &f->samplers,
 +                                   opaque, in->color, in->depth, velocity,
@@ -1593,16 +1706,16 @@ index 0000000..8b9e4d6
 +                                   in->render_width, in->render_height)) return 0;
 +    SGSR2_TS(1);
 +
-+    if (!vk_sgsr2_dispatch_activate(
++    if (!two_pass && !vk_sgsr2_dispatch_activate(
 +            cb, params_buffer, params_offset, &f->samplers,
 +            previous_luma_history, motion_depth_view, ycocg_view,
 +            motion_clip_view, next_luma_history,
 +            in->render_width, in->render_height)) return 0;
-+    SGSR2_TS(2);
++    SGSR2_TS(2);  /* in 2cs this pair brackets no work */
 +
 +    if (!vk_sgsr2_dispatch_upscale(
 +            cb, params_buffer, params_offset, &f->samplers,
-+            previous_color_history, motion_clip_view, ycocg_view,
++            previous_color_history, two_pass ? motion_depth_view : motion_clip_view, ycocg_view,
 +            next_color_history, scene_output_view,
 +            in->display_width, in->display_height)) return 0;
 +    SGSR2_TS(3);
@@ -2191,12 +2304,91 @@ index 4c58f42..f3323d5 100644
          switch (label) {
              case "Frame rate limit": case "Adaptive FPS": case "Late frame handling": case "GPU boost":
              case "Thread priority": case "VSync mode": case "Performance options": case "Using FIFO on this surface":
+diff --git a/nxnative/dm/android/perf_android.c b/nxnative/dm/android/perf_android.c
+index 6d9d3f5..83395fe 100644
+--- a/nxnative/dm/android/perf_android.c
++++ b/nxnative/dm/android/perf_android.c
+@@ -70,6 +70,8 @@ static int64_t perf_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONI
+ #define TURBO_FORCED_GUARD_REARM 0.80f
+ #define TURBO_THERMAL_COOLDOWN_NS 30000000000ll
+ static float g_headroom = -1.0f;   // thermal budget usage in [0, +inf); -1 = unknown (no API, NaN, error, or DM_THERMAL_ADAPT=0)
++static _Atomic float g_sgsr2_thermal = -1.0f;
++float dm_sgsr2_thermal(void) { return atomic_load_explicit(&g_sgsr2_thermal, memory_order_relaxed); }
+ static int64_t g_gpu_mean;   // the GPU's frame time, a running mean over ~16 frames (dm_perf_frame_cost)
+ static int shown_late(void);
+ static int turbo_auto(int on) {
+@@ -450,12 +452,13 @@ static void game_mode_sync(void) {   // presenting thread only: publish cached p
+         LOG("[perf] Android Game Mode: %s", want ? "performance (game's own period)" : "default pacing policy");
+     }
+ }
+-static int64_t work_pct(int q) {   // the q-th percentile of the last 64 frames' work
+-    int n = g_nwork < 64 ? g_nwork : 64; if (n < 16) return 0;
+-    int64_t v[64]; memcpy(v, g_work_hist, sizeof(int64_t) * (size_t)n);
++static int64_t window_pct(const int64_t *samples, int n, int q) {
++    if (n < 16) return 0;
++    int64_t v[64]; memcpy(v, samples, sizeof(int64_t) * (size_t)n);
+     for (int i = 1; i < n; i++) { int64_t x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
+     return v[(n * q) / 100];
+ }
++static int64_t work_pct(int q) { return window_pct(g_work_hist, g_nwork < 64 ? g_nwork : 64, q); }
+ static int64_t work_p95(void) { return work_pct(95); }
+ // The ceiling of the steps (gfx_vk_present.c dm_fps_ceiling: the profile's fps_ceiling, 30 or 0 for none) holds presentation at 30 fps whatever interval the game asks for.
+ // Cardfight!! Vanguard Dear Days 2 presents at interval 1 (60 fps on the Switch) and steps by the time that really passed: its boot screens changed every 3.0 s at 60 and at
+@@ -627,6 +630,7 @@ static void thermal_sample(int64_t now) {
+     if (!g_thermal || now - last < 1000000000ll) return;
+     last = now;
+     float h = TH.headroom(g_thermal, 10);
++    atomic_store_explicit(&g_sgsr2_thermal, isfinite(h) ? h : -1.0f, memory_order_relaxed);
+     g_headroom = (isfinite(h) && h >= 0.0f) ? h : -1.0f;   // NaN or negative error reads as unknown; >1.0 is valid severe throttling
+ }
+ // Called on the presenting thread right before a present; period in seconds (1/60, 1/30, ...).
+@@ -647,10 +651,21 @@ void dm_perf_frame(double period) {
+     thermal_sample(t);
+     hint_init(p);
+     { static unsigned n; if (++n % 60 == 0) gpu_turbo(); }
+-    static int64_t last_reset_ns;
++    static int64_t last_reset_ns, cpu_span[64];
++    static unsigned span_index, span_count;
++    static int measure_cpu = -1;
++    if (measure_cpu < 0) {
++        const char *e = getenv("DM_VK_SGSR2_CPU_TIMING");
++        measure_cpu = e && !strcmp(e, "1");
++    }
+     if (g_work_start) {   // (a longer span: the game was held, by the pause menu or the background)
+         int64_t w = g_prev_present ? t - g_prev_present - g_pace : t - g_work_start;
+         int64_t pq = g_prev_present ? g_pq : 0, pace = g_step > 0 ? pq : 0;   // (t - g_work_start starts after the wait already)
++        // Present-thread wall span after pacing and present-queue wait. Includes other waits.
++        if (measure_cpu && w > 0 && w < 250000000 && pq >= 0 && pq <= w) {
++            cpu_span[span_index++ % 64] = w - pq;
++            if (span_count < 64) ++span_count;
++        } else if (w >= 250000000) span_count = span_index = 0;
+         if (w > 0 && w < 250000000) { adapt_frame(w - pace > 0 ? w - pace : 0, t); if (g_hint) hint_report(w, pq, pace, t, g_hint_target); }
+         else if (w >= 250000000 && g_hint && H.reset && t - last_reset_ns > 2000000000ll) {
+             last_reset_ns = t; H.reset(g_hint, true, true, "resume after stall/pause");
+@@ -675,10 +690,15 @@ void dm_perf_frame(double period) {
+                 double b = 0, o = 0, c = 0; int s = 0; vk_fg_stats(&b, &o, &c, &s);
+                 snprintf(fg_x, sizeof fg_x, ", fg base=%.1f out=%.1f cost=%.1f ms%s", b, o, c, s ? " (suspended)" : "");
+             }
+-            LOG("[pace] %.1f fps (itv 1v=%u 2v=%u 3v+=%u), work p50=%.1f/p90=%.1f/p95=%.1f ms, GPU=%.1f ms, late=%d/64, fg=%s%s, thermal=%.2f",
++            char span[96] = "";
++            if (measure_cpu && span_count >= 16)
++                snprintf(span, sizeof span, ", cpu_span p50=%.2f/p95=%.2f ms (n=%u)",
++                         window_pct(cpu_span, (int)span_count, 50) / 1e6,
++                         window_pct(cpu_span, (int)span_count, 95) / 1e6, span_count);
++            LOG("[pace] %.1f fps (itv 1v=%u 2v=%u 3v+=%u), work p50=%.1f/p90=%.1f/p95=%.1f ms, GPU=%.1f ms, late=%d/64, fg=%s%s, thermal=%.2f%s",
+                 secs > 0 ? pace_n / secs : 0.0, pace_i1, pace_i2, pace_i3,
+                 work_pct(50) / 1e6, work_pct(90) / 1e6, work_p95() / 1e6,
+-                g_gpu_mean / 1e6, shown_late(), fg_s, fg_x, (double)g_headroom);
++                g_gpu_mean / 1e6, shown_late(), fg_s, fg_x, (double)g_headroom, span);
+             pace_t0 = t; pace_n = pace_i1 = pace_i2 = pace_i3 = 0;
+         }
+     }
 diff --git a/nxnative/dm/android/shaders/sgsr2_activate.comp b/nxnative/dm/android/shaders/sgsr2_activate.comp
 new file mode 100644
-index 0000000..8f52750
+index 0000000..5c40a0b
 --- /dev/null
 +++ b/nxnative/dm/android/shaders/sgsr2_activate.comp
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,268 @@
 +#version 320 es
 +
 +//============================================================================================================
@@ -2240,7 +2432,7 @@ index 0000000..8f52750
 +    uint                 bSameCamera;
 +    uint                 reset;
 +    uint                 depthReversed;        // convert only
-+    uint                 padding2;
++    uint                 residual;
 +    vec2                 allocSizeRcp;         // 1 / the intermediates' size: the render rectangle fills their top-left renderSize
 +    uvec2                prevRenderSize;       // the previous frame's rectangle (dynamic resolution), for PrevLumaHistory
 +    vec2                 prevJitterOffset;     // the previous frame's jitterOffset, in its input pixels
@@ -2284,6 +2476,34 @@ index 0000000..8f52750
 +    }
 +    if (hi < 0.0 || weight <= 0.0) return -1.0;
 +    return max(0.0, abs(l - sum / weight) - 0.25 * (hi - lo));
++}
++
++// Conservative residual relative to the camera. Previous luma zero is invalid in this history.
++bool MatchResidual(ivec2 pixel, ivec2 previous, out ivec2 offset)
++{
++    ivec2 size = ivec2(params.renderSize);
++    if (any(lessThan(pixel, ivec2(1))) || any(greaterThanEqual(pixel, size - 1)) ||
++        any(lessThan(previous, ivec2(2))) || any(greaterThanEqual(previous, size - 2))) return false;
++    float pattern[9];
++    float lo = 1.0, hi = 0.0;
++    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
++        float luma = DecodeColorY(texelFetch(YCoCgColor, pixel + ivec2(x,y), 0).x);
++        pattern[(y+1)*3+x+1] = luma;
++        lo = min(lo, luma); hi = max(hi, luma);
++    }
++    if (hi - lo < 0.04) return false;
++    float best = 10.0, second = 10.0;
++    for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
++        float sad = 0.0;
++        for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
++            float luma = PrevLuma(previous + ivec2(dx+x,dy+y));
++            if (luma <= 0.0) return false;
++            sad += abs(pattern[(y+1)*3+x+1] - luma);
++        }
++        if (sad < best) { second = best; best = sad; offset = ivec2(dx,dy); }
++        else second = min(second, sad);
++    }
++    return any(notEqual(offset, ivec2(0))) && best < 0.045 && second - best > 0.09;
 +}
 +
 +void main()
@@ -2425,6 +2645,15 @@ index 0000000..8f52750
 +        if (distance_still >= 0.0 && (distance_camera < 0.0 || distance_still < 0.5 * distance_camera)) unexplained = distance_still - 0.003;
 +        else if (distance_camera >= 0.0) unexplained = distance_camera - tolerance_camera;
 +        if (unexplained < 1.0e4) changed = clamp(unexplained * 300.0, 0.0, 1.0);
++    }
++    if (params.residual != 0u && changed > 0.5 && !badreproj && depthclip < 0.1 && depth > 1.e-5 &&
++        mda.w == 0.0 && all(equal(params.renderSize, params.prevRenderSize)) &&
++        all(equal(params.jitterOffset, vec2(0))) && all(equal(params.prevJitterOffset, vec2(0)))) {
++        ivec2 delta = ivec2(0);
++        if (MatchResidual(ivec2(InputPos), ivec2(floor(PrevUV * renderSize)), delta)) {
++            motion += vec2(delta) * vec2(-2.0, 2.0) * params.InViewportSizeInverse;
++            changed = 0.0;
++        }
 +    }
 +    imageStore(MotionDepthClipAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), vec4(motion, max(depthclip, changed), alphamask));
 +}
@@ -2577,6 +2806,145 @@ index 0000000..d001c85
 +    mediump vec4 v29 = vec4(motion, reversed ? NearestZ : 1.0 - NearestZ, badreproj ? -1.0 : alpha_mask);
 +    imageStore(MotionDepthAlphaBuffer, ivec2(gl_GlobalInvocationID.xy), v29);
 +}
+diff --git a/nxnative/dm/android/shaders/sgsr2_convert2.comp b/nxnative/dm/android/shaders/sgsr2_convert2.comp
+new file mode 100644
+index 0000000..7d9a942
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_convert2.comp
+@@ -0,0 +1,133 @@
++#version 320 es
++
++//============================================================================================================
++//
++//
++//                  Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
++//                              SPDX-License-Identifier: BSD-3-Clause
++//
++//============================================================================================================
++
++#define REQUEST_NDC_Y_UP
++
++vec2 decodeVelocityFromTexture(vec2 ev) {
++    const float inv_div = 1.0f / (0.499f * 0.5f);
++    vec2 dv;
++    dv.xy = ev.xy * inv_div - 32767.0f / 65535.0f * inv_div;
++    //dv.z = uintBitsToFloat((uint(round(ev.z * 65535.0f)) << 16) | uint(round(ev.w * 65535.0f)));
++    return dv;
++}
++
++layout(local_size_x = 8, local_size_x_id = 0, local_size_y = 8, local_size_y_id = 1, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D InputOpaqueColor;
++layout(set = 0, binding = 2) uniform highp sampler2D InputColor;
++layout(set = 0, binding = 3) uniform highp sampler2D InputDepth;
++layout(set = 0, binding = 4) uniform highp sampler2D InputVelocity;
++layout(set = 0, binding = 5, r32ui) uniform writeonly highp uimage2D YCoCgColor;
++layout(set = 0, binding = 6, rgba16f) uniform writeonly mediump image2D MotionDepthAlphaBuffer;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 ViewportSizeInverse;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 inputSizeInverse;     // 1 / the input textures' size: the scene may fill only their top-left renderSize
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;        // 1: reverse-Z device depth (far = 0), as Unreal Engine 4 writes it
++    uint                 padding2;
++} params;
++
++void main()
++{
++    mediump float h0 = params.preExposure;
++    vec2 ViewportSizeInverse = params.ViewportSizeInverse.xy;
++    uvec2 InputPos = gl_GlobalInvocationID.xy;
++    if (any(greaterThanEqual(InputPos, params.renderSize))) return;
++
++    // Sampling in the input textures' space; screen position in the render rectangle's (renderSize).
++    vec2 ViewportUV = (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) * ViewportSizeInverse;
++    bool reversed = params.depthReversed != 0u;
++
++    // Qualcomm's two-pass depth clip: closest depth in each of four 2x2 quads.
++    // Compute differences in closeness space to preserve precision at reverse-Z infinity.
++    // The 4x4 footprint can reach outside a dynamic viewport inside a larger texture.
++    float closest[4];
++    float center = 0.0;
++    float near3 = 0.0;
++    for (int i = 0; i < 4; ++i) closest[i] = 0.0;
++    for (int y = -1; y <= 2; ++y) {
++        for (int x = -1; x <= 2; ++x) {
++            ivec2 q = clamp(ivec2(InputPos) + ivec2(x, y), ivec2(0), ivec2(params.renderSize) - 1);
++            float z = texelFetch(InputDepth, q, 0).r;
++            float closeZ = reversed ? z : 1.0 - z;
++            int quad = (x + 1) / 2 + 2 * ((y + 1) / 2);
++            closest[quad] = max(closest[quad], closeZ);
++            if (x >= 0 && x <= 1 && y >= 0 && y <= 1) center = max(center, closeZ);
++            if (x <= 1 && y <= 1) near3 = max(near3, closeZ);
++        }
++    }
++    float NearestZ = reversed ? near3 : 1.0 - near3;
++    float depthclip = 0.0;
++    if (center > 1.e-5) {
++        float sep = 1.37e-5 * params.cameraFovAngleHor * length(vec2(params.renderSize)) * center;
++        float weight = 0.0;
++        for (int i = 0; i < 4; ++i)
++            weight += clamp(sep / (abs(center - closest[i]) + 1.19e-7), 0.0, 1.0);
++        depthclip = clamp(1.0 - 0.25 * weight, 0.0, 1.0);
++    }
++
++    //refer to ue/fsr2 PostProcessFFX_FSR2ConvertVelocity.usf, and using nearest depth for dilated motion
++
++    vec4 EncodedVelocity = texelFetch(InputVelocity, ivec2(gl_GlobalInvocationID.xy), 0);
++
++    vec2 motion;
++    bool badreproj = false;
++    if (EncodedVelocity.x > 0.0)
++    {
++        motion = decodeVelocityFromTexture(EncodedVelocity.xy);
++    }
++    else
++    {
++#ifdef REQUEST_NDC_Y_UP
++        vec2 ScreenPos = vec2(2.0f * ViewportUV.x - 1.0f, 1.0f - 2.0f * ViewportUV.y);
++#else
++        vec2 ScreenPos = vec2(2.0f * ViewportUV - 1.0f);
++#endif
++        vec3 Position = vec3(ScreenPos, NearestZ);    //this_clip
++        vec4 PreClip = params.clipToPrevClip[3] + ((params.clipToPrevClip[2] * Position.z) + ((params.clipToPrevClip[1] * ScreenPos.y) + (params.clipToPrevClip[0] * ScreenPos.x)));
++        // No reprojection where the previous camera's w is not positive or the result is huge or not finite (a point behind the
++        // previous camera: a large turn between two frames, or the sky at reverse-Z's z = 0 under one): zero motion
++        // forces depthclip to one for invalid reprojection.
++        if (PreClip.w > 1.0e-6 && all(lessThan(abs(PreClip.xy), vec2(1.0e4 * PreClip.w)))) motion = Position.xy - PreClip.xy / PreClip.w;
++        else { motion = vec2(0.0); badreproj = true; }
++    }
++
++    ////////////compute luma
++    mediump vec3 Colorrgb = texelFetch(InputColor, ivec2(InputPos), 0).xyz;
++
++    ///simple tonemap
++    float ColorMax = max(max(Colorrgb.x, Colorrgb.y), Colorrgb.z) + h0;
++    Colorrgb /= ColorMax;
++
++    vec3 Colorycocg;
++    Colorycocg.x = 0.25 * (Colorrgb.x + 2.0 * Colorrgb.y + Colorrgb.z);
++    Colorycocg.y = clamp(0.5 * Colorrgb.x + 0.5 - 0.5 * Colorrgb.z, 0.0, 1.0);
++    Colorycocg.z = clamp(Colorycocg.x + Colorycocg.y - Colorrgb.x, 0.0, 1.0);
++
++    //now color YCoCG all in the range of [0,1]
++    uint x11 = uint(Colorycocg.x * 2047.5);
++    uint y11 = uint(Colorycocg.y * 2047.5);
++    uint z10 = uint(Colorycocg.z * 1023.5);
++
++    imageStore(YCoCgColor, ivec2(InputPos), uvec4((x11 << 21u) | (y11 << 10u) | z10));
++    imageStore(MotionDepthAlphaBuffer, ivec2(InputPos), vec4(motion, badreproj ? 1.0 : depthclip, ColorMax));
++}
 diff --git a/nxnative/dm/android/shaders/sgsr2_rcas.comp b/nxnative/dm/android/shaders/sgsr2_rcas.comp
 new file mode 100644
 index 0000000..9dc5b47
@@ -2656,6 +3024,93 @@ index 0000000..9dc5b47
 +    vec3 lobe3 = max(-hitMin, hitMax);
 +    float lobe = max(-0.1875, min(max(lobe3.r, max(lobe3.g, lobe3.b)), 0.0)) * params.sharpness;
 +    vec3 c = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
++    imageStore(SharpenedColor, p, vec4(c, e4.a));
++}
+diff --git a/nxnative/dm/android/shaders/sgsr2_rcas16.comp b/nxnative/dm/android/shaders/sgsr2_rcas16.comp
+new file mode 100644
+index 0000000..7121668
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_rcas16.comp
+@@ -0,0 +1,81 @@
++#version 320 es
++#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
++
++//============================================================================================================
++//
++// Optional sharpening of SGSR2's output (DM_VK_SGSR2_SHARP): RCAS, robust contrast-adaptive sharpening, after FsrRcasF of
++// AMD FidelityFX Super Resolution 1.0 (ffx_fsr1.h), without its noise term.
++//
++// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
++//
++// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
++// files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
++// modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
++// Software is furnished to do so, subject to the following conditions:
++//
++// The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
++// Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
++// WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
++// COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
++// ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
++//
++//============================================================================================================
++
++precision highp float;
++precision highp int;
++
++layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D SceneColor;
++layout(set = 0, binding = 2, rgba16f) uniform writeonly mediump image2D SharpenedColor;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 InViewportSizeInverse;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 padding1;
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;
++    uint                 padding2;
++    vec2                 allocSizeRcp;
++    uvec2                prevRenderSize;
++    vec2                 prevJitterOffset;
++    float                sharpness;            // the lobe's scale, 0-1, linear: not FSR 1's stops (its 0.2 stops = exp2(-0.2) = 0.87 here)
++} params;
++
++// The cross of four neighbours and the pixel bound the result: the lobe (negative: sharpening) is the largest that keeps it within
++// 0..1 given their range, at most 0.1875 (FSR_RCAS_LIMIT), times sharpness.
++void main()
++{
++    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, params.displaySize))) return;
++    ivec2 p = ivec2(gl_GlobalInvocationID.xy), hi = ivec2(params.displaySize) - ivec2(1);
++    vec4 e4 = texelFetch(SceneColor, p, 0);
++    vec3 e = e4.rgb;
++    vec3 b = texelFetch(SceneColor, clamp(p + ivec2(0, -1), ivec2(0), hi), 0).rgb;
++    vec3 d = texelFetch(SceneColor, clamp(p + ivec2(-1, 0), ivec2(0), hi), 0).rgb;
++    vec3 f = texelFetch(SceneColor, clamp(p + ivec2(1, 0), ivec2(0), hi), 0).rgb;
++    vec3 h = texelFetch(SceneColor, clamp(p + ivec2(0, 1), ivec2(0), hi), 0).rgb;
++    vec3 mn4 = min(min(b, d), min(f, h)), mx4 = max(max(b, d), max(f, h));
++    vec3 hitMin = min(mn4, e) / (4.0 * mx4 + 1.0e-5);                   // FSR 1.0.2: the centre counts in the range too
++    vec3 hitMax = (1.0 - max(mx4, e)) / (4.0 * mn4 - 4.0 - 1.0e-5);
++    vec3 lobe3 = max(-hitMin, hitMax);
++    float lobe = max(-0.1875, min(max(lobe3.r, max(lobe3.g, lobe3.b)), 0.0)) * params.sharpness;
++    // This path is for post-tonemap colour. Use fp32 for values outside its bounded range.
++    vec3 c;
++    if (all(greaterThanEqual(min(mn4, e), vec3(0))) && all(lessThanEqual(max(mx4, e), vec3(1)))) {
++        f16vec3 neighbours = f16vec3(b) + f16vec3(d) + f16vec3(f) + f16vec3(h);
++        c = vec3(float16_t(lobe) * neighbours + f16vec3(e)) / (4.0 * lobe + 1.0);
++    } else c = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
 +    imageStore(SharpenedColor, p, vec4(c, e4.a));
 +}
 diff --git a/nxnative/dm/android/shaders/sgsr2_upscale.comp b/nxnative/dm/android/shaders/sgsr2_upscale.comp
@@ -3065,6 +3520,362 @@ index 0000000..8c0218c
 +    imageStore(SceneColorOutput, ivec2(gl_GlobalInvocationID.xy), Upsampledcw);
 +
 +}
+diff --git a/nxnative/dm/android/shaders/sgsr2_upscale2.comp b/nxnative/dm/android/shaders/sgsr2_upscale2.comp
+new file mode 100644
+index 0000000..b4b6b7a
+--- /dev/null
++++ b/nxnative/dm/android/shaders/sgsr2_upscale2.comp
+@@ -0,0 +1,350 @@
++#version 320 es
++
++//============================================================================================================
++//
++//
++//                  Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
++//                              SPDX-License-Identifier: BSD-3-Clause
++//
++//============================================================================================================
++
++#define REQUEST_NDC_Y_UP
++
++float FastLanczos(float base)
++{
++	float y = base - 1.0f;
++	float y2 = y * y;
++	float y_temp = 0.75f * y + y2;
++	return y_temp * y2;
++}
++
++vec3 DecodeColor(uint sample32)
++{
++	uint x11 = sample32 >> 21u;
++	uint y11 = sample32 & (2047u << 10u);
++	uint z10 = sample32 & 1023u;
++	vec3 samplecolor;
++	samplecolor.x = (float(x11) * (1.0 / 2047.5));
++	samplecolor.y = (float(y11) * (4.76953602e-7)) - 0.5;
++	samplecolor.z = (float(z10) * (1.0 / 1023.5)) - 0.5;
++
++	return samplecolor;
++}
++
++layout(local_size_x = 8, local_size_x_id = 0, local_size_y = 8, local_size_y_id = 1, local_size_z = 1) in;
++
++layout(set = 0, binding = 1) uniform highp sampler2D PrevHistoryOutput;
++layout(set = 0, binding = 2) uniform highp sampler2D MotionDepthClipAlphaBuffer;
++layout(set = 0, binding = 3) uniform highp usampler2D YCoCgColor;
++layout(set = 0, binding = 4, rgba16f) uniform writeonly mediump image2D HistoryOutput;
++layout(set = 0, binding = 5, rgba16f) uniform writeonly mediump image2D SceneColorOutput;
++
++layout(std140, set = 0, binding = 0) uniform readonly Params
++{
++    uvec2                renderSize;
++    uvec2                displaySize;
++    vec2                 renderSizeRcp;
++    vec2                 displaySizeRcp;
++    vec2                 jitterOffset;
++    vec2                 padding1;
++    vec4                 clipToPrevClip[4];
++    float                preExposure;
++    float                cameraFovAngleHor;
++    float                cameraNear;
++    float                MinLerpContribution;
++    uint                 bSameCamera;
++    uint                 reset;
++    uint                 depthReversed;        // convert only
++    uint                 padding2;
++    vec2                 allocSizeRcp;         // 1 / the intermediates' size: the render rectangle fills their top-left renderSize
++    uvec2                prevRenderSize;       // the previous frame's rectangle (dynamic resolution), for PrevLumaHistory
++    vec2                 prevJitterOffset;     // activate only
++    float                sharpness;            // rcas only
++    uint                 debugMode;            // 0: the picture; 1-4: a diagnostic picture instead (DM_VK_SGSR2_DEBUG), never in the history
++} params;
++
++// An intermediate's uv for uv over a rectangle of 'size' pixels at its top-left. The coordinate is kept half a texel plus a margin
++// inside the rectangle, so a bilinear tap or a 2x2 gather never reaches a texel past it (left from a larger rectangle): that is
++// what CLAMP_TO_EDGE gave when the images were exactly the rectangle's size.
++vec2 RectUV(vec2 uv, vec2 size)
++{
++    return min(uv * size, size - vec2(0.515625)) * params.allocSizeRcp;
++}
++
++void main()
++{
++    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, params.displaySize))) return;
++    float Biasmax_viewportXScale = min(float(params.displaySize.x) / float(params.renderSize.x), 1.99);  //Biasmax_viewportXScale
++    float scalefactor = min(20.0, pow((float(params.displaySize.x) / float(params.renderSize.x)) * (float(params.displaySize.y) / float(params.renderSize.y)), 3.0));
++    float f2 = params.preExposure;            //1.0;   //preExposure
++    vec2 HistoryInfoViewportSizeInverse = params.displaySizeRcp;
++    vec2 HistoryInfoViewportSize = vec2(params.displaySize);
++    vec2 InputJitter = params.jitterOffset;
++    vec2 InputInfoViewportSize = vec2(params.renderSize);
++    vec2 Hruv = (vec2(gl_GlobalInvocationID.xy) + vec2(0.5)) * HistoryInfoViewportSizeInverse;
++    vec2 Jitteruv;
++    Jitteruv.x = clamp(Hruv.x + (InputJitter.x * params.renderSizeRcp.x), 0.0, 1.0);
++    Jitteruv.y = clamp(Hruv.y + (InputJitter.y * params.renderSizeRcp.y), 0.0, 1.0);
++
++    ivec2 InputPos = ivec2(clamp(Jitteruv * InputInfoViewportSize, vec2(0.0), vec2(params.renderSize) - vec2(1.0)));
++
++    vec4 mda = textureLod(MotionDepthClipAlphaBuffer, RectUV(Jitteruv, InputInfoViewportSize), 0.0).xyzw;
++    vec2 Motion = mda.xy;
++
++    ///ScreenPosToViewportScale&Bias
++    vec2 PrevUV;
++    PrevUV.x = clamp(-0.5 * Motion.x + Hruv.x, 0.0, 1.0);
++#ifdef REQUEST_NDC_Y_UP
++    PrevUV.y = clamp(0.5 * Motion.y + Hruv.y, 0.0, 1.0);
++#else
++    PrevUV.y = clamp(-0.5 * Motion.y + Hruv.y, 0.0, 1.0);
++#endif
++
++    float depthfactor = mda.z;
++    float ColorMax = mda.w;
++
++    vec4 History = textureLod(PrevHistoryOutput, PrevUV, 0.0);
++    vec3 HistoryColor = History.xyz;
++    float Historyw = History.w;
++    float Wfactor = clamp(abs(Historyw), 0.0, 1.0);
++
++    /////upsample and compute box
++    vec4 Upsampledcw = vec4(0.0);
++    float kernelfactor = clamp(Wfactor + float(params.reset), 0.0, 1.0);
++    float biasmax = Biasmax_viewportXScale - Biasmax_viewportXScale * kernelfactor;
++    float biasmin = max(1.0f, 0.3 + 0.3 * biasmax);
++    float biasfactor = max(0.25f * depthfactor, kernelfactor);
++    float kernelbias = mix(biasmax, biasmin, biasfactor);
++    float motion_viewport_len = length(Motion * HistoryInfoViewportSize);
++    float curvebias = mix(-2.0, -3.0, clamp(motion_viewport_len * 0.02, 0.0, 1.0));
++
++    vec3 rectboxcenter = vec3(0.0);
++    vec3 rectboxvar = vec3(0.0);
++    float rectboxweight = 0.0;
++    vec2 srcpos = vec2(InputPos) + vec2(0.5) - InputJitter;
++    vec2 srcOutputPos = Hruv * InputInfoViewportSize;
++
++    kernelbias *= 0.5f;
++    float kernelbias2 = kernelbias * kernelbias;
++    vec2 srcpos_srcOutputPos = srcpos - srcOutputPos;
++
++    ivec2 InputPosBtmRight = min(ivec2(1) + InputPos, ivec2(params.renderSize) - 1);
++    vec2 gatherCoord = vec2(InputPos) * params.renderSizeRcp;
++    uint btmRight = texelFetch(YCoCgColor, InputPosBtmRight, 0).x;
++    uvec4 topleft = textureGather(YCoCgColor, RectUV(gatherCoord, InputInfoViewportSize));
++    uvec2 topRight;
++    uvec2 bottomLeft;
++
++    uint sameCameraFrmNum = params.bSameCamera;
++
++	if (sameCameraFrmNum!=0u)
++	{
++		topRight = textureGather(YCoCgColor, RectUV(gatherCoord + vec2(params.renderSizeRcp.x, 0.0), InputInfoViewportSize)).yz;
++		bottomLeft = textureGather(YCoCgColor, RectUV(gatherCoord + vec2(0.0, params.renderSizeRcp.y), InputInfoViewportSize)).xy;
++	}
++	else
++	{
++		uvec2 btmRight = textureGather(YCoCgColor, RectUV(gatherCoord + vec2(params.renderSizeRcp.x, params.renderSizeRcp.y), InputInfoViewportSize)).xz;
++		bottomLeft.y = btmRight.x;
++		topRight.x = btmRight.y;
++	}
++
++    vec3 rectboxmin;
++    vec3 rectboxmax;
++    {
++        vec3 samplecolor = DecodeColor(bottomLeft.y);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(0.0, 1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = samplecolor;
++        rectboxmax = samplecolor;
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topRight.x);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, 0.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.x);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, 0.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.y);
++        vec2 baseoffset = srcpos_srcOutputPos;
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++    {
++        vec3 samplecolor = DecodeColor(topleft.z);
++        vec2 baseoffset = srcpos_srcOutputPos + vec2(0.0, -1.0);
++        float baseoffset_dot = dot(baseoffset, baseoffset);
++        float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++        float weight = FastLanczos(base);
++        Upsampledcw += vec4(samplecolor * weight, weight);
++        float boxweight = exp(baseoffset_dot * curvebias);
++        rectboxmin = min(rectboxmin, samplecolor);
++        rectboxmax = max(rectboxmax, samplecolor);
++        vec3 wsample = samplecolor * boxweight;
++        rectboxcenter += wsample;
++        rectboxvar += (samplecolor * wsample);
++        rectboxweight += boxweight;
++    }
++
++    if (sameCameraFrmNum!=0u)
++    {
++        {
++            vec3 samplecolor = DecodeColor(btmRight);
++            vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, 1.0);
++            float baseoffset_dot = dot(baseoffset, baseoffset);
++            float base = clamp(baseoffset_dot * kernelbias2, 0.0, 1.0);
++            float weight = FastLanczos(base);
++            Upsampledcw += vec4(samplecolor * weight, weight);
++            float boxweight = exp(baseoffset_dot * curvebias);
++            rectboxmin = min(rectboxmin, samplecolor);
++            rectboxmax = max(rectboxmax, samplecolor);
++            vec3 wsample = samplecolor * boxweight;
++            rectboxcenter += wsample;
++            rectboxvar += (samplecolor * wsample);
++            rectboxweight += boxweight;
++        }
++        {
++            vec3 samplecolor = DecodeColor(bottomLeft.x);
++            vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, 1.0);
++            float baseoffset_dot = dot(baseoffset, baseoffset);
++            float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++            float weight = FastLanczos(base);
++            Upsampledcw += vec4(samplecolor * weight, weight);
++            float boxweight = exp(baseoffset_dot * curvebias);
++            rectboxmin = min(rectboxmin, samplecolor);
++            rectboxmax = max(rectboxmax, samplecolor);
++            vec3 wsample = samplecolor * boxweight;
++            rectboxcenter += wsample;
++            rectboxvar += (samplecolor * wsample);
++            rectboxweight += boxweight;
++        }
++        {
++            vec3 samplecolor = DecodeColor(topRight.y);
++            vec2 baseoffset = srcpos_srcOutputPos + vec2(1.0, -1.0);
++            float baseoffset_dot = dot(baseoffset, baseoffset);
++            float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++            float weight = FastLanczos(base);
++            Upsampledcw += vec4(samplecolor * weight, weight);
++            float boxweight = exp(baseoffset_dot * curvebias);
++            rectboxmin = min(rectboxmin, samplecolor);
++            rectboxmax = max(rectboxmax, samplecolor);
++            vec3 wsample = samplecolor * boxweight;
++            rectboxcenter += wsample;
++            rectboxvar += (samplecolor * wsample);
++            rectboxweight += boxweight;
++        }
++
++        {
++            vec3 samplecolor = DecodeColor(topleft.w);
++            vec2 baseoffset = srcpos_srcOutputPos + vec2(-1.0, -1.0);
++            float baseoffset_dot = dot(baseoffset, baseoffset);
++            float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
++            float weight = FastLanczos(base);
++            Upsampledcw += vec4(samplecolor * weight, weight);
++            float boxweight = exp(baseoffset_dot * curvebias);
++            rectboxmin = min(rectboxmin, samplecolor);
++            rectboxmax = max(rectboxmax, samplecolor);
++            vec3 wsample = samplecolor * boxweight;
++            rectboxcenter += wsample;
++            rectboxvar += (samplecolor * wsample);
++            rectboxweight += boxweight;
++        }
++    }
++
++    rectboxweight = 1.0 / rectboxweight;
++    rectboxcenter *= rectboxweight;
++    rectboxvar *= rectboxweight;
++    rectboxvar = sqrt(abs(rectboxvar - rectboxcenter * rectboxcenter));
++
++    Upsampledcw.xyz =  clamp(Upsampledcw.xyz / Upsampledcw.w, rectboxmin-vec3(0.05), rectboxmax+vec3(0.05));
++    Upsampledcw.w = Upsampledcw.w * (1.0f / 3.0f) ;
++
++	float OneMinusWfactor = 1.0f - Wfactor;
++
++    float baseupdate = OneMinusWfactor - OneMinusWfactor * depthfactor;
++    baseupdate = min(baseupdate, mix(baseupdate, Upsampledcw.w *10.0f, clamp(10.0f* motion_viewport_len, 0.0, 1.0)));
++    baseupdate = min(baseupdate, mix(baseupdate, Upsampledcw.w, clamp(motion_viewport_len *0.05f, 0.0, 1.0)));
++    float basealpha = baseupdate;
++
++    const float EPSILON = 1.192e-07f;
++    float boxscale = max(depthfactor, clamp(motion_viewport_len * 0.05f, 0.0, 1.0));
++    float boxsize = mix(scalefactor, 1.0f, boxscale);
++    vec3 sboxvar = rectboxvar * boxsize;
++    vec3 boxmin = rectboxcenter - sboxvar;
++    vec3 boxmax = rectboxcenter + sboxvar;
++    rectboxmax = min(rectboxmax, boxmax);
++    rectboxmin = max(rectboxmin, boxmin);
++
++    vec3 clampedcolor = clamp(HistoryColor, rectboxmin, rectboxmax);
++    float startLerpValue = params.MinLerpContribution; //params.MinLerpContribution; //MinLerpContribution;
++    if ((abs(mda.x) + abs(mda.y)) > 0.000001) startLerpValue = 0.0;
++	float lerpcontribution = (any(greaterThan(rectboxmin, HistoryColor)) || any(greaterThan(HistoryColor, rectboxmax))) ? startLerpValue : 1.0f;
++
++	HistoryColor = mix(clampedcolor, HistoryColor, clamp(lerpcontribution, 0.0, 1.0));
++    float basemin = min(basealpha, 0.1f);
++    basealpha = mix(basemin, basealpha, clamp(lerpcontribution, 0.0, 1.0));
++
++    ////blend color
++    float alphasum = max(EPSILON, basealpha + Upsampledcw.w);
++    float alpha = clamp(Upsampledcw.w / alphasum + float(params.reset), 0.0, 1.0);
++    Upsampledcw.xyz = mix(HistoryColor, Upsampledcw.xyz, alpha);
++
++    imageStore(HistoryOutput, ivec2(gl_GlobalInvocationID.xy), vec4(Upsampledcw.xyz, Wfactor));
++
++    ////ycocg to rgb
++    float x_z = Upsampledcw.x - Upsampledcw.z;
++    Upsampledcw.xyz = vec3(
++        clamp(x_z + Upsampledcw.y, 0.0, 1.0),
++        clamp(Upsampledcw.x + Upsampledcw.z, 0.0, 1.0),
++        clamp(x_z - Upsampledcw.y, 0.0, 1.0));
++
++    float compMax = max(Upsampledcw.x, Upsampledcw.y);
++    compMax = clamp(max(compMax, Upsampledcw.z), 0.0f, 1.0f);
++    float scale = params.preExposure /  ((1.0f + 600.0f / 65504.0f) - compMax);
++
++    if (ColorMax > 4000.0f) scale = ColorMax;
++    Upsampledcw.xyz = Upsampledcw.xyz * scale;
++    imageStore(SceneColorOutput, ivec2(gl_GlobalInvocationID.xy), Upsampledcw);
++
++}
 diff --git a/nxnative/dm/android/tools/android_profile.py b/nxnative/dm/android/tools/android_profile.py
 index 4393cf2..5d5989f 100644
 --- a/nxnative/dm/android/tools/android_profile.py
@@ -3149,7 +3960,7 @@ index dac8eca..7dc312b 100644
  NVN(nvnDeviceGetCurrentTimestampInNanoseconds, uint64_t, const NVNdevice *d) { (void)d; return guest_ns(); }
  NVN(nvnDeviceRegisterFastClearColor, NVNboolean, NVNdevice *d, const float *c, NVNformat f) { (void)d; (void)c; (void)f; return 1; }
 diff --git a/nxnative/dm/host/hle_fpslock.c b/nxnative/dm/host/hle_fpslock.c
-index fb0ea6e..c9d76e6 100644
+index fb0ea6e..d5c25dd 100644
 --- a/nxnative/dm/host/hle_fpslock.c
 +++ b/nxnative/dm/host/hle_fpslock.c
 @@ -5,6 +5,7 @@
@@ -3160,7 +3971,7 @@ index fb0ea6e..c9d76e6 100644
  
  // What a field holds: the frame rate as a float or int32, vsyncs per frame (60 / frame rate) as an int32, or the frame time in milliseconds or seconds as a float. Copies: consecutive copies of the value
  // (Unreal keeps one for the game thread, one for the render thread). A row with no pointer (ptr_off 0) has its field at main + field: a constant in main's read-only data, which the loader
-@@ -193,6 +194,112 @@ static void imp_tick(uint8_t *base, int target) {
+@@ -193,6 +194,129 @@ static void imp_tick(uint8_t *base, int target) {
      }
  }
  
@@ -3175,6 +3986,7 @@ index fb0ea6e..c9d76e6 100644
 +// Preference 0 (the default) leaves the game's values or puts them back. Set by the graphics menu (dm_ue_budget_set, live) or DM_UE_DYNRES_BUDGET=0|100|85|70
 +// at start. DM_UE_CVAR_SCAN=1 logs, read only, every float or int console variable object around them (value copies and help text), once.
 +// UEB_BEGIN (sgsr2/tests/test_ue_budget.py compiles this block on its own, from the patch, with rd() over its own memory)
++#include <pthread.h>
 +enum { UEB_N = 4 };
 +static const char k_ueb_build[] = "1719aabfa5eae42b132b65770b871288";
 +static const uint64_t k_ueb_obj[UEB_N] = {0x84ecdc8, 0x84ecde0, 0x84ecdf8, 0x84ece10};
@@ -3183,11 +3995,18 @@ index fb0ea6e..c9d76e6 100644
 +static struct { int on, state, waits, nlog, target; uint64_t ticks, vt_f, vt_i, val[UEB_N]; float base[UEB_N], now[UEB_N]; uint32_t wrote[UEB_N]; int written[UEB_N]; } g_ueb;
 +static int ueb_pref_ok(int v) { return v == 0 || v == 100 || v == 85 || v == 70; }
 +void dm_ue_budget_set(int pct) { if (ueb_pref_ok(pct)) atomic_store_explicit(&g_ueb_pref, pct, memory_order_relaxed); }
-+// For the graphics menu: 1 written or ready, 0 waiting for the game (or not this game), -1 refused; the game's values and the ones in effect (ms)
++// Menu readers see one completed update, including all four budgets.
++static pthread_mutex_t g_ueb_menu_mu = PTHREAD_MUTEX_INITIALIZER;
++static struct { int state, target; float base[UEB_N], now[UEB_N]; } g_ueb_menu;
 +int dm_ue_budget_info(float base[UEB_N], float now[UEB_N], int *pref, int *target) {
-+    for (int i = 0; i < UEB_N; i++) { base[i] = g_ueb.base[i]; now[i] = g_ueb.now[i]; }
-+    *pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed); *target = g_ueb.target;
-+    return !g_ueb.on ? 0 : g_ueb.state;
++    pthread_mutex_lock(&g_ueb_menu_mu);
++    memcpy(base, g_ueb_menu.base, sizeof g_ueb_menu.base);
++    memcpy(now, g_ueb_menu.now, sizeof g_ueb_menu.now);
++    *target = g_ueb_menu.target;
++    int state = g_ueb_menu.state;
++    pthread_mutex_unlock(&g_ueb_menu_mu);
++    *pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
++    return state;
 +}
 +// An FString in the console object's first 0x80 bytes (its Help: a UTF-32 TCHAR pointer, then its length with the terminator and its capacity), as ASCII
 +static void ueb_help(uint64_t obj, char *out, size_t n) {
@@ -3215,8 +4034,7 @@ index fb0ea6e..c9d76e6 100644
 +    LOG("main: console variable scan: %d float or int objects in main+%#llx..+%#llx (read only; DM_UE_CVAR_SCAN)", found,
 +        (unsigned long long)(k_ueb_obj[0] - 0x600), (unsigned long long)(k_ueb_obj[0] + 0x900));
 +}
-+static void ueb_tick(uint8_t *base, int target) {
-+    if (g_ueb.state < 0 || g_ueb.ticks++ % 15) return;   // every 15th present: the game sets them at start and when its own settings change
++static void ueb_update(uint8_t *base, int target) {
 +    int pref = atomic_load_explicit(&g_ueb_pref, memory_order_relaxed);
 +    if (pref < 0) { const char *e = getenv("DM_UE_DYNRES_BUDGET"); int v = e ? atoi(e) : 0, unset = -1; if (!ueb_pref_ok(v)) v = 0;
 +                    atomic_compare_exchange_strong(&g_ueb_pref, &unset, v); pref = atomic_load(&g_ueb_pref); }
@@ -3268,12 +4086,22 @@ index fb0ea6e..c9d76e6 100644
 +        LOG("main: dynamic resolution budgets %.3f %.3f %.3f %.3f ms (the game's %.3f %.3f %.3f %.3f%s; preference %d, %d fps target)", g_ueb.now[0], g_ueb.now[1], g_ueb.now[2], g_ueb.now[3],
 +            g_ueb.base[0], g_ueb.base[1], g_ueb.base[2], g_ueb.base[3], regame ? ", newly set by the game" : "", pref, target); }
 +}
++static void ueb_tick(uint8_t *base, int target) {
++    if (g_ueb.state < 0 || g_ueb.ticks++ % 15) return;
++    ueb_update(base, target);
++    pthread_mutex_lock(&g_ueb_menu_mu);
++    memcpy(g_ueb_menu.base, g_ueb.base, sizeof g_ueb_menu.base);
++    memcpy(g_ueb_menu.now, g_ueb.now, sizeof g_ueb_menu.now);
++    g_ueb_menu.target = g_ueb.target;
++    g_ueb_menu.state = g_ueb.on ? g_ueb.state : 0;
++    pthread_mutex_unlock(&g_ueb_menu_mu);
++}
 +// UEB_END
 +
  void dm_fps_lock_tick(void) {
  #if defined(DM_ANDROID)
      extern void dm_code_mods_tick(void);
-@@ -205,6 +312,7 @@ void dm_fps_lock_tick(void) {
+@@ -205,6 +329,7 @@ void dm_fps_lock_tick(void) {
          int nlocks = fps_row_count();
          for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
              for (int k = 0; k < nlocks; k++) if (!strcmp(g_mod[i].build_id, fps_row_get(k).build)) { if (nrow < FPS_MAX_ROWS) rows[nrow++] = k; base = g_mod[i].base; }
@@ -3281,7 +4109,7 @@ index fb0ea6e..c9d76e6 100644
              if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
              else if (!nrow) { imp_load(g_mod[i].build_id); if (g_nimp) base = g_mod[i].base; }
          }
-@@ -241,6 +349,7 @@ void dm_fps_lock_tick(void) {
+@@ -241,6 +366,7 @@ void dm_fps_lock_tick(void) {
                  LOG("main: %s%s %s → %s (%s)", row.what, row.copies > 1 ? (c ? " (render thread)" : " (game thread)") : "", was, now, src); }
          }
      }
