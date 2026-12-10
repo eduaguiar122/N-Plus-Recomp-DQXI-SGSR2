@@ -174,7 +174,7 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
 | Saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE (`backup-dados`) |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
-| GFXReconstruct | Comandos `gfxr-instalar/ligar/capturar/desligar` no kit, com backup e restauração das configurações `gpu_debug_*`. Conferidos no celular simulado (`test_gfxr_cycle`) e com o zip oficial `vulkan-sdk-1.4.363.0` (pacote e camada arm64). 10/12, no S24 Ultra, primeira tentativa (rastreio `page_guard`, o padrão): o jogo não abriu (relato do dono; sem logcat). Suspeita: o tratador de SIGSEGV do N+ (`host/crash.c`); o kit passou a usar `userfaultfd` e a guardar o diagnóstico | Jogo não abre com `page_guard`: COMPROVADO_DEVICE (relato); causa: INFERIDO; captura: PENDENTE |
+| GFXReconstruct | Comandos `gfxr-instalar/ligar/capturar/desligar` no kit, com backup e restauração das configurações `gpu_debug_*`. Conferidos no celular simulado (`test_gfxr_cycle`) e com o zip oficial `vulkan-sdk-1.4.363.0` (pacote e camada arm64). 10/12, no S24 Ultra, primeira tentativa (rastreio `page_guard`, o padrão): o jogo não abriu (relato do dono; sem logcat). Suspeita: o tratador de SIGSEGV do N+ (`host/crash.c`); o kit passou a usar `userfaultfd` e a guardar o diagnóstico. Segunda tentativa: também não abriu (relato; diagnóstico não recebido). Próxima etapa: notebook com depuração USB ([NOTEBOOK-USB.md](handoff/2026-12-10/NOTEBOOK-USB.md)) | Jogo não abre com a camada: COMPROVADO_DEVICE (relato); causa: PENDENTE; captura: PENDENTE |
 
 
 ## Auditoria de 10/12
