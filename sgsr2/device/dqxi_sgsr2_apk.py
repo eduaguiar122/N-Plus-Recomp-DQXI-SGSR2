@@ -453,8 +453,11 @@ def preflight(new_apk, installed_apk, allow_unknown_host=False):
         raise Refused('não é o port do DQXI S (Title ID %s)' % new['title_id'])
     if new['version_name'] != old['version_name']:
         raise Refused('versão do jogo diferente (%s × %s)' % (new['version_name'], old['version_name']))
-    if new['version_code'] <= old['version_code']:
-        raise Refused('versionCode %d não é maior que o instalado (%d): o Android recusaria' % (new['version_code'], old['version_code']))
+    if new['version_code'] < old['version_code']:
+        raise Refused('versionCode %d é menor que o instalado (%d): o Android recusaria' % (new['version_code'], old['version_code']))
+    if new['version_code'] == old['version_code']:   # the kit only goes up, so that dqxi-restore.apk (+2) always installs over it
+        raise Refused('versionCode %d é igual ao instalado: este APK saiu da mesma cópia do port que o instalado. Volte ao original e gere '
+                      'de novo (cada comando sozinho): restaurar, copiar-apk, preparar (ou preparar-diag), instalar' % new['version_code'])
     sg = new['host_sgsr2'] and new['host_dqxi_profile']
     # an original engine is accepted when N+ 3.7.6 lists it for DQXI, or when the installed APK names it as compatible
     # (dqxi-sgsr2*.apk lists the engine it replaced: that is how dqxi-restore.apk goes back over it)

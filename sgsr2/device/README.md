@@ -115,7 +115,7 @@ Tudo o que o kit grava fica em `~/dqxi-sgsr2` (relatórios, cópias, backups e l
   - há mais de um aparelho;
   - o modelo ou a ABI não confere;
   - o certificado, o pacote, o Title ID ou a versão do jogo não são os do instalado;
-  - o `versionCode` não é maior;
+  - o `versionCode` não é maior (igual: o APK saiu da mesma cópia do port que o instalado; a saída é `restaurar`, `copiar-apk`, `preparar`, `instalar`);
   - o motor não tem as marcas do SGSR 2 e do perfil do DQXI.
 - Se o Android recusar a assinatura, a mensagem é: **não desinstale o jogo**.
 

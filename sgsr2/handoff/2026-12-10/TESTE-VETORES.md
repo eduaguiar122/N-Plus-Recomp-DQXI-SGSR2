@@ -20,6 +20,14 @@ O motor `nplus-3.7.6-2026-12-10.5` é o `.4` mais o censo. O censo só lê: não
    ```bash
    bash dqxi_sgsr2.sh motor ~/storage/downloads/dqxi-sgsr2-engine-cc90746b6b7381f25116aa46100f6fa9169825ba.zip
    ```
+   Com um motor SGSR 2 de antes instalado (o `versionCode` precisa subir), volte ao original e copie o APK de novo, com o jogo
+   fechado:
+   ```bash
+   bash dqxi_sgsr2.sh restaurar
+   ```
+   ```bash
+   bash dqxi_sgsr2.sh copiar-apk
+   ```
    ```bash
    bash dqxi_sgsr2.sh preparar-diag
    ```

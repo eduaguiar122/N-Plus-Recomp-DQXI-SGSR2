@@ -351,6 +351,11 @@ class DebuggableApk(unittest.TestCase):
                                (self.dbg_apk('false'), self.dbg_apk('false'))):
             with self.assertRaises(tool.Refused):
                 tool.preflight(new, installed)
+        # a new engine built from the same original copy as the installed diagnostic APK: same versionCode, refused with the way out
+        with self.assertRaisesRegex(tool.Refused, 'igual ao instalado.*restaurar, copiar-apk, preparar'):
+            tool.preflight(self.dbg_apk('false'), self.dbg_apk('false'))
+        with self.assertRaisesRegex(tool.Refused, 'menor que o instalado'):
+            tool.preflight(self.dbg_apk('false'), self.restore_apk('false'))
         # restore installed, a new round starts from it (+3, +4) and stays monotonic
         out = self.dir / 'out-round2'
         r = self.run_build(self.restore_apk('false'), out)
