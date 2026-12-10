@@ -30,7 +30,8 @@
 #                                  'ultimo' desfaz só a última mudança
 #   log                            copia log.txt e log.prev.txt e separa as linhas do SGSR 2 e do 60 FPS/resolução
 #   pacote                         junta os logs e medições em Downloads (dqxi-logs-<data>.txt e .zip) para mandar para análise
-#   ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo> <valor>  aplica uma opção experimental com backup, com o jogo fechado
+#   teste30 <original|interpolado> configura 30 FPS no jogo, SGSR 2 em 3CS e interpolação 0/1, com backup
+#   ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo|interpolacao> <valor>  aplica uma opção experimental com backup, com o jogo fechado
 #   bench <rótulo> [segundos]      mede uma rodada com o jogo ABERTO e parado na cena de teste (padrão 90 s): amostra GPU, CPU,
 #                                  temperatura a cada 5 s, recorta o log da rodada e grava resultado.txt + uma linha em
 #                                  ~/dqxi-sgsr2/bench/matriz.tsv (rótulos sugeridos: A-30-100, B-60-100, C-60-dinamica...)
@@ -499,7 +500,7 @@ env_edit() {   # env_edit <regex das chaves> [linhas novas...]: tira as chaves e
 
 cmd_ensaio() {
   local key
-  [[ $# == 2 ]] || fail "uso: ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo> <valor>"
+  [[ $# == 2 ]] || fail "uso: ensaio <variante|saida|grupo|cpu|residual|rcas16|turbo|ritmo|interpolacao> <valor>"
   case "$1/$2" in
     variante/2cs|variante/3cs|variante/thermal) key=DM_VK_SGSR2_VARIANT ;;
     saida/1600|saida/1728|saida/1920) key=DM_VK_SGSR2_OUTPUT_WIDTH ;;
@@ -507,9 +508,10 @@ cmd_ensaio() {
     cpu/0|cpu/1) key=DM_VK_SGSR2_CPU_TIMING ;;
     residual/0|residual/1) key=DM_VK_SGSR2_RESIDUAL ;;
     rcas16/0|rcas16/1) key=DM_VK_SGSR2_RCAS_FP16 ;;
-    ritmo/40|ritmo/60) key=DM_FPS_PIN ;;
+    interpolacao/0|interpolacao/1) key=DM_VK_SGSR2_FG ;;
+    ritmo/30|ritmo/40|ritmo/60) key=DM_FPS_PIN ;;
     turbo/auto|turbo/need|turbo/1) key=DM_GPU_TURBO ;;
-    *) fail "opção ou valor desconhecido (variante 2cs/3cs/thermal, saida 1600/1728/1920, grupo 8x8/16x16/32x8, cpu/residual/rcas16 0/1, turbo 1/auto/need, ritmo 40/60)" ;;
+    *) fail "opção ou valor desconhecido (variante 2cs/3cs/thermal, saida 1600/1728/1920, grupo 8x8/16x16/32x8, cpu/residual/rcas16 0/1, turbo 1/auto/need, ritmo 30/40/60, interpolacao 0/1)" ;;
   esac
   env_edit "$key" "$key=$2"
 }
@@ -808,6 +810,15 @@ case "${1:-}" in
   diag-desligar) cmd_ident 0 ;;
   restaurar-env) shift; cmd_restaurar_env "$@" ;;
   log) cmd_log ;;
+  teste30)
+    case "${2:-}" in
+      original) fg=0 ;;
+      interpolado) fg=1 ;;
+      *) fail "uso: teste30 <original|interpolado>" ;;
+    esac
+    env_edit 'DM_FPS_TARGET|DM_FPS_PIN|DM_VK_SGSR2_VARIANT|DM_VK_SGSR2_OUTPUT_WIDTH|DM_VK_SGSR2_SHARP|DM_VK_SGSR2_FG' \
+      DM_FPS_TARGET=30 DM_FPS_PIN=30 DM_VK_SGSR2_VARIANT=3cs DM_VK_SGSR2_OUTPUT_WIDTH=1920 DM_VK_SGSR2_SHARP=0 "DM_VK_SGSR2_FG=$fg"
+    ;;
   ensaio) shift; cmd_ensaio "$@" ;;
   bench) shift; cmd_bench "$@" ;;
   varredura-ligar) cmd_scan 1 ;;

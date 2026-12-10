@@ -40,6 +40,12 @@ SAMPLES = 't\tgpu_mhz\tgpu_busy\tcpu_big_mhz\tbat_c\ttermico\n0\t680\t91\t3000\t
 
 
 class BenchParse(unittest.TestCase):
+    def test_guided_submissions(self):
+        lines = ['[vk] SGSR2 FG: 300 originals, 290 intermediate submissions in 10.200 s',
+                 '[vk] SGSR2 FG: 300 originals, 0 intermediate submissions in 10.000 s']
+        self.assertEqual(bp.parse_log(lines)['guided'], [(300, 290, 10.2), (300, 0, 10.0)])
+        self.assertEqual(bp.parse_log([])['guided'], [])
+
     def test_summary(self):
         r = bp.parse_log(LOG)
         self.assertEqual(r['tick'], '614.4')

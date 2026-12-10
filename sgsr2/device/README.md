@@ -125,3 +125,5 @@ Tudo o que o kit grava fica em `~/dqxi-sgsr2` (relatórios, cópias, backups e l
 - Se o Android recusar a assinatura, a mensagem é: **não desinstale o jogo**.
 
 Roteiro do primeiro teste real e restauração: `../reports/2026-12-09/DEBUGGABLE_APK_AND_DEVICE_TEST_AUDIT.md`, seções 7–9.
+
+Para comparar 30 FPS originais com a interpolação por câmera e profundidade, o motor .7 inclui os comandos `teste30 original` e `teste30 interpolado`. [Instalação por Wi-Fi e teste de cinco minutos](../handoff/2026-12-10/INTERPOLACAO-30-60.md)

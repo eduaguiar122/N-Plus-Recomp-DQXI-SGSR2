@@ -33,6 +33,7 @@ RE_BUDGET_READY = re.compile(r'dynamic resolution budgets at main\+0x[0-9a-f]+ .
 RE_TICK = re.compile(r'counter timestamps: ([\d.]+) MHz NVN ticks')
 RE_MAXFPS = re.compile(r'Unreal t\.MaxFPS \(game thread\) (\S+) → (\d+) fps')
 RE_SGSR2 = re.compile(r'SGSR2 GPU time, ms, median / p95 / max of (\d+) frames[^:]*: (.*?); slot busy')
+RE_GUIDED = re.compile(r'SGSR2 FG: (\d+) originals, (\d+) intermediate submissions in ([\d.]+) s')
 RE_REFUSED = re.compile(r'\[RED\] main: dynamic resolution budget')
 
 
@@ -46,7 +47,7 @@ def fmt(x, nd=1):
 
 def parse_log(lines):
     r = {'pace': [], 'timing': {}, 'itv': [], 'replay': [], 'scene': [], 'budget': None, 'budget_game': None, 'tick': None,
-         'maxfps': None, 'sgsr2': None, 'refused': False}
+         'maxfps': None, 'sgsr2': None, 'guided': [], 'refused': False}
     for ln in lines:
         m = RE_PACE.search(ln)
         if m:
@@ -93,6 +94,10 @@ def parse_log(lines):
         m = RE_SGSR2.search(ln)
         if m:
             r['sgsr2'] = m[2].strip()
+            continue
+        m = RE_GUIDED.search(ln)
+        if m and float(m[3]) > 0:
+            r['guided'].append((int(m[1]), int(m[2]), float(m[3])))
             continue
         if RE_REFUSED.search(ln):
             r['refused'] = True
@@ -207,6 +212,12 @@ def main(argv):
     for c, v in zip(COLUMNS, vals):
         lines.append(f'  {c:15s} {v}')
     lines.extend(thermal_summary(r['pace']))
+    if r['guided']:
+        originals, intermediates, seconds = map(sum, zip(*r['guided']))
+        lines.append(f'  Interpolação SGSR 2 em {seconds:.1f} s de janelas completas')
+        lines.append(f'    Originais aceitos pelo Vulkan: {originals} ({originals / seconds:.1f} FPS)')
+        lines.append(f'    Intermediários aceitos: {intermediates}')
+        lines.append(f'    Saída enviada ao Android: {(originals + intermediates) / seconds:.1f} FPS')
     if r['refused']:
         lines.append('  ATENÇÃO: o motor recusou os orçamentos (estrutura diferente); veja log-trecho.txt')
     if not r['pace']:
