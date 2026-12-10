@@ -86,7 +86,7 @@ Código:
 
 **Fontes externas, para comparar e portar.** Confirme você mesmo o link, a licença e a versão de cada uma:
 - N+ Recomp (motor base, MIT): https://github.com/sinxzinho97/N-Plus-Recomp (release v3.7.6, o ZIP de hash fixo usado em `build_host.sh`)
-- Snapdragon Game Super Resolution (SGSR 1 e 2, variantes 3 passes CS, 2 passes CS e 2 passes FS; BSD-3): https://github.com/SnapdragonStudios/snapdragon-gsr
+- Snapdragon Game Super Resolution (SGSR 1 e 2, variantes 3 passes CS, 2 passes CS e 2 passes FS; BSD-3): https://github.com/SnapdragonGameStudios/snapdragon-gsr
 - AMD FidelityFX FSR 2 / FSR 3.1 upscaler (MIT): https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
 - Arm Accuracy Super Resolution (derivado do FSR 2, otimizado para mobile, MIT): https://github.com/arm/accuracy-super-resolution
 - Fork privado da UE 4.18 do dono (só se você tiver acesso; **somente leitura**):
