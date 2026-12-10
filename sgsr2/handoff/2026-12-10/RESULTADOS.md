@@ -35,4 +35,5 @@ na saída impedem os 60.
 4. Números finais com o APK não-debuggable; `restaurar` no fim.
 
 Auditoria profunda (vetores de movimento, otimização e reconstrução): [PROMPT-CODEX-AUDITORIA-PROFUNDA.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX-AUDITORIA-PROFUNDA.md).
-Pedidos curtos: [Copilot (plano Free)](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT.md) e [Codex](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX.md).
+Copilot Free em 5 mensagens: [PROMPT-COPILOT-FREE.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT-FREE.md).
+Pedidos curtos anteriores: [Copilot (plano Free)](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT.md) e [Codex](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-CODEX.md).

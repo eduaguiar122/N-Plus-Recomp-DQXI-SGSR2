@@ -1,5 +1,7 @@
 # Pedido para o GitHub Copilot Chat (plano Free)
 
+> **Versão mais nova:** [PROMPT-COPILOT-FREE.md](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/dqxi/sgsr2-debuggable/sgsr2/handoff/2026-12-10/PROMPT-COPILOT-FREE.md), com 5 mensagens curtas e links para as linhas exatas do código. Prefira aquela.
+
 Cole o bloco abaixo no Copilot Chat (github.com/copilot). O plano Free tem poucas mensagens de chat por mês e não tem o agente de
 código, por isso o pedido é de leitura, por links, e cabe em poucas respostas. Se ele parar no meio, mande só "continue da parte N".
 
