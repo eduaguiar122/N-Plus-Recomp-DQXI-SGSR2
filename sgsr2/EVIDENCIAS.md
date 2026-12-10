@@ -165,6 +165,10 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `SGSR2 ident` estável | 6602 registros, 6562 `CHANGED`: falta o resumo por papel/`res_uid` | PENDENTE |
 | 60 FPS com SGSR 2 | Não se mantiveram (relato); orçamentos na preferência 0 (os de 30 FPS) e cena sempre 100% (0 mudanças) | REPORTADO / COMPROVADO_DEVICE (linhas do log) |
 | Imagem com SGSR 2 | "Mais bonita, ainda com serrilhado" (Jitter desligado) | REPORTADO |
+| `backup-dados` no aparelho | Duas cópias `.tar` da pasta privada, 56 itens, 39 MB, com sha256 | COMPROVADO_DEVICE |
+| Orçamentos do rev .3 a 60 FPS | "Ajustada ao FPS": 16,5/15/17,5/14 ms e a cena cai para 1376x776 (74,2%); "Original": 1600x900 fixo | COMPROVADO_DEVICE |
+| Ajustada + SGSR 2 | Cena em 960x540 (36%); SGSR 2 ≈ 4,35 ms (upscale 2,95 + RCAS 0,79 fixos na saída 1080p; convert 0,24 e activate 0,37 caem com a cena) | COMPROVADO_DEVICE |
+| FPS das três configurações | Nas linhas `[pace]` dos logs copiados; ainda não lidas | PENDENTE |
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
 | Saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE (`backup-dados`) |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |

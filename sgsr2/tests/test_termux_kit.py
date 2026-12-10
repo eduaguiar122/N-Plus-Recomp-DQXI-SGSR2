@@ -231,6 +231,17 @@ class TermuxKit(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(read(env_txt), original)
 
+    def test_log_shows_the_pace(self):
+        # the log summary carries the engine's [pace] lines (real FPS, CPU and GPU time a frame), so a session needs no bench to show its rate
+        with open(os.path.join(self.files, 'log.txt'), 'a') as f:
+            f.write('\n'.join(ROUND) + '\n')
+            f.write('[dm] [pace] 47.2 fps (itv 1v=300 2v=280 3v+=20), work p50=15.0/p90=19.0/p95=21.0 ms, GPU=19.8 ms, late=30/64, fg=off, thermal=0.80\n')
+        r = self.run_kit('log')
+        self.assertIn('ritmo (linhas [pace]', r.stdout)
+        self.assertIn('    58.9 fps', r.stdout)
+        self.assertIn('    47.2 fps', r.stdout)
+        self.assertIn('scene: render 1280x720..1600x900', r.stdout)
+
     def test_estado_lists_new_keys(self):
         r = self.run_kit('relogio-antigo')
         r = subprocess.run(['bash', SCRIPT], capture_output=True, text=True,

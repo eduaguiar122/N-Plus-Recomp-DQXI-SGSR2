@@ -522,6 +522,33 @@ Leitura (INFERIDO a partir das linhas acima e do código do rev .3):
 Próximo: matriz do `TESTE-60FPS.md` com o cooler (B-60-orig, C-60-ajust, E-60-ajust-sgsr2), resumo dos `res_uid` por papel no
 `sgsr2.txt`, e depois Jitter Halton e nitidez. SGSR 2 "funcional" continua PENDENTE (comparação visual e análise do `CHANGED`).
 
+### 12.5 Três configurações a 60 FPS (09/12/2026, saídas do `log`)
+
+O dono rodou `backup-dados` (duas cópias da pasta privada, 56 itens, 39 MB cada, sha256 `dafb417b…` e `c600e839…`) e depois o `log`
+após cada configuração, em vez do `bench`. Por isso não há amostras de GPU/CPU do aparelho nem a média de FPS no resumo; as linhas
+`[pace]` estão nos `log.txt` copiados e o resumo do `log` passou a mostrá-las.
+
+| Configuração | Orçamentos | Cena (última janela de 601 quadros) | SGSR 2 (mediana, ms) |
+|---|---|---|---|
+| Original do jogo, SGSR 2 desligado | 33/30/35/28 ms, preferência 0 | 1600x900, 100% dos pixels, 0 mudanças | — |
+| Ajustada ao FPS, SGSR 2 desligado | **16,5/15/17,5/14 ms**, preferência 100 | **1376x776, 74,2%**, 0 mudanças | — |
+| Ajustada ao FPS, SGSR 2 ligado | 16,5/15/17,5/14 ms, preferência 100 | **960x540, 36,0%**, 0 mudanças | convert 0,24; activate 0,37; upscale 2,95; RCAS 0,79 (≈ 4,35 ms, 256 quadros) |
+
+COMPROVADO_DEVICE: os orçamentos do rev .3 funcionam no aparelho. Com eles a 60 FPS o próprio jogo reduz a cena (para 74% dos pixels
+sem SGSR 2), o que não acontece com os orçamentos de 30 FPS. Com o SGSR 2 ligado, 69 mudanças do retângulo da cena, 0 cortes, 0 falhas;
+`SGSR2 ident` 14400 registros, 14321 `CHANGED`.
+
+Leitura (INFERIDO):
+1. O custo do SGSR 2 entra no tempo de GPU que o jogo mede (os passes são gravados no mesmo envio), então o jogo desce a cena até
+   960x540, 60% por eixo, provavelmente o piso da resolução dinâmica. O SGSR 2 então reconstrói 2× por eixo (960x540 → 1920x1080).
+2. Os passes no tamanho da cena ficaram ~63% mais baratos com a cena menor (convert 0,64 → 0,24; activate 1,00 → 0,37). Os passes no
+   tamanho da saída não mudam: **upscale ~2,95 ms + RCAS ~0,79 ms ≈ 3,75 ms fixos em 1920x1080**. É esse custo que precisa cair para o
+   SGSR 2 caber a 60 FPS sem levar a cena ao piso.
+3. Se a cena já está no piso e o quadro ainda passa de 16,5 ms, o FPS fica abaixo de 60. As linhas `[pace]` confirmam ou não.
+
+Próximo: as linhas `[pace]` desses logs; a imagem "Ajustada sem SGSR 2" (74%) contra "Ajustada com SGSR 2" (36% reconstruído);
+nitidez desligada (−0,79 ms); e, no código, baixar o custo do passe `upscale` no Adreno.
+
 **Sem a chave original não há instalação por cima.** A chave privada não sai do APK
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.

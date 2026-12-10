@@ -528,6 +528,9 @@ cmd_log() {
   echo "  limite do jogo:        $(grep 't.MaxFPS' "$d/fps-resolucao.txt" | tail -n 1 || true)"
   echo "  orçamentos:            $(grep 'dynamic resolution budget' "$d/fps-resolucao.txt" | tail -n 1 || echo '(nenhuma linha)')"
   echo "  cena:                  $(grep 'scene: render' "$d/fps-resolucao.txt" | tail -n 1 || echo '(nenhuma linha)')"
+  # o ritmo real: perf_android.c escreve uma linha [pace] a cada 600 quadros (FPS, tempo de CPU e de GPU do quadro, quadros atrasados, térmico)
+  echo "  ritmo (linhas [pace], uma a cada 600 quadros; as 3 últimas):"
+  { grep -h '\[pace\]' "$d/log.txt" 2>/dev/null || true; } | tail -n 3 | sed -E 's/^.*\[pace\] /    /'
   echo "Envie $d/sgsr2.txt e $d/fps-resolucao.txt para análise (revise antes: não contêm saves nem chaves)."
 }
 
