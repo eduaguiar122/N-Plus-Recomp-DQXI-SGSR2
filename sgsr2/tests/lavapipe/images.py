@@ -46,10 +46,14 @@ def run(binary, scene, motion):
              '16x16': {'VARIANT': '2cs', 'GROUP': '16x16'},
              '32x8': {'VARIANT': '2cs', 'GROUP': '32x8'}, 'thermal': {'VARIANT': 'thermal'},
              'rcas': {'SHARP': '0.5'}, 'rcas16': {'SHARP': '0.5', 'RCAS_FP16': '1'}}
+    cases.update({'out1600': {}, 'out1728': {}})
     outputs = {}
     for label, options in cases.items():
         env = {k:v for k,v in os.environ.items() if not k.startswith('DM_VK_SGSR2_')}
         env.update({'DM_VK_SGSR2_'+k:v for k,v in options.items()})
+        env.pop('IMGLAB_OUTPUT_WIDTH', None)
+        if label.startswith('out'):
+            env['IMGLAB_OUTPUT_WIDTH'] = label[3:]
         proc = subprocess.run([binary, scene], env=env, capture_output=True, text=True)
         if proc.returncode or 'validation 0 error(s)' not in proc.stdout:
             raise RuntimeError(proc.stderr + proc.stdout)

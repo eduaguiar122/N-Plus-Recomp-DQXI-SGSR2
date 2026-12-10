@@ -1141,7 +1141,7 @@ index 0000000..f334e31
 +    uint32_t display_width, uint32_t display_height);
 diff --git a/nxnative/dm/android/gfx_vk_sgsr2_frame.c b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
 new file mode 100644
-index 0000000..b0995f8
+index 0000000..b6bf2fa
 --- /dev/null
 +++ b/nxnative/dm/android/gfx_vk_sgsr2_frame.c
 @@ -0,0 +1,594 @@
@@ -1511,7 +1511,7 @@ index 0000000..b0995f8
 +        !f->samplers.nearest_edge || !in->render_width || !in->render_height ||
 +        !in->display_width || !in->display_height) return 0;
 +    if (!in->real_game_frame || !in->same_scene_inputs_valid ||
-+        !(in->depth_is_normal_z ^ in->depth_reversed) || !in->camera_reprojection_valid) {
++        ((in->depth_is_normal_z | in->depth_reversed) != 1u || in->depth_is_normal_z == in->depth_reversed) || !in->camera_reprojection_valid) {
 +        VKLOG("[RED] SGSR2 input gate: require a real game frame, matching scene color/depth, one known depth convention (normal or reverse Z), and validated camera reprojection");
 +        return 0;
 +    }

@@ -28,6 +28,13 @@ def main(lab, engine, glslc, output):
     code = replace_once(code, 'pr.pre_exposure = 1;', 'if (audit_matrix_on) memcpy(pr.clip_to_prev_clip, audit_matrix, sizeof audit_matrix);\n    pr.pre_exposure = 1;')
     code = replace_once(code, 'int main(void)', (here / 'camera_cases.inc').read_text() + '\nint main(void)')
     code = replace_once(code, '    vk_sgsr2_destroy();\n    probe_destroy();', '    audit_camera_cases();\n    vk_sgsr2_destroy();\n    probe_destroy();')
+    gate = code.index('/* Depth convention gate:')
+    end_gate = code.index('/* Reverse-Z scene', gate)
+    block = replace_once(code[gate:end_gate], 'k < 2', 'k < 4')
+    block = replace_once(block, 'in.depth_is_normal_z = (uint32_t)k; in.depth_reversed = (uint32_t)k;',
+                         'in.depth_is_normal_z = (uint32_t[]){0,1,1,2}[k]; '
+                         'in.depth_reversed = (uint32_t[]){0,1,2,0}[k];')
+    code = code[:gate] + block + code[end_gate:]
     source.write_text(code)
     header = harness / 'gfx_vk.h'
     header.write_text(replace_once(header.read_text(), 'VkPhysicalDeviceProperties props;',
@@ -53,6 +60,34 @@ def main(lab, engine, glslc, output):
         text = replace_once(text, '0, NULL, 0, NULL, &en};',
                             '0, NULL, 0, NULL, &en};\n    if (half.shaderFloat16) { dci.pNext = &half; '
                             'dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = &fp16_extension; }')
+        if name == 'imglab.c':
+            text = replace_once(text, '    test_image_t color, depth;', """
+    unsigned out_w = DW, out_h = DH;
+    const char *ratio = getenv("IMGLAB_OUTPUT_WIDTH");
+    if (ratio) {
+        unsigned width = (unsigned)atoi(ratio);
+        out_w = (DW * width + 960) / 1920;
+        out_h = (DH * width + 960) / 1920;
+    }
+    test_image_t target = {0};
+    if (ratio && !make_image(&target, DW, DH, VK_FORMAT_R16G16B16A16_SFLOAT, 0)) return 2;
+    test_image_t color, depth;""")
+            text = replace_once(text, 'in.display_width = DW; in.display_height = DH;',
+                                'in.display_width = out_w; in.display_height = out_h;')
+            text = replace_once(text, '        if (ok && out) probe_record(cb, out, DW, DH);', """
+        if (ok && out && ratio) {
+            const float clear[4] = {0};
+            if (k == 0) fill(cb, &target, 1, clear, 0);
+            vk_img_barrier_all(cb);
+            VkImageBlit region = {{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}, {{0,0,0},{out_w,out_h,1}},
+                                  {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}, {{0,0,0},{DW,DH,1}}};
+            vkCmdBlitImage(cb, vk_sgsr2_frame_output_image(f), VK_IMAGE_LAYOUT_GENERAL, target.img,
+                           VK_IMAGE_LAYOUT_GENERAL, 1, &region, VK_FILTER_LINEAR);
+            vk_img_barrier_all(cb);
+            out = target.view;
+        }
+        if (ok && out) probe_record(cb, out, DW, DH);""")
+            text = replace_once(text, '    drop_image(&color);', '    if (ratio) drop_image(&target);\n    drop_image(&color);')
         path.write_text(text)
     subprocess.run(['bash', harness / 'run.sh', engine, glslc, output / 'build'], check=True)
 
