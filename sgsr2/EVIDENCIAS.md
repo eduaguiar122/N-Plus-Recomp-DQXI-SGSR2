@@ -168,7 +168,9 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `backup-dados` no aparelho | Duas cópias `.tar` da pasta privada, 56 itens, 39 MB, com sha256 | COMPROVADO_DEVICE |
 | Orçamentos do rev .3 a 60 FPS | "Ajustada ao FPS": 16,5/15/17,5/14 ms e a cena cai para 1376x776 (74,2%); "Original": 1600x900 fixo | COMPROVADO_DEVICE |
 | Ajustada + SGSR 2 | Cena em 960x540 (36%); SGSR 2 ≈ 4,35 ms (upscale 2,95 + RCAS 0,79 fixos na saída 1080p; convert 0,24 e activate 0,37 caem com a cena) | COMPROVADO_DEVICE |
-| FPS das três configurações | Nas linhas `[pace]` dos logs copiados; ainda não lidas | PENDENTE |
+| FPS das três configurações | Frio: Original sem SGSR 2 60 fps (GPU 15 ms); com SGSR 2 51–57. Quente (`thermal` ≥ 0,92): 39 e 33 fps. Ajustada: 54–60 sem SGSR 2, 54 com SGSR 2 (cena no piso 960x540) (relatório §12.6) | COMPROVADO_DEVICE |
+| Calor no S24 Ultra sem cooler | `thermal` ≥ 0,92 após ~1,5–2 min: GPU +53–55% no mesmo quadro (15 → 23 ms) mesmo com `DM_GPU_TURBO=1`; a 120 Hz vira 40 fps | COMPROVADO_DEVICE |
+| Cooler GameSir FX5 | Deve atrasar o corte de relógio | PENDENTE (medir) |
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
 | Saves na pasta privada ou em `/sdcard/Android/data` | — | PENDENTE (`backup-dados`) |
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |

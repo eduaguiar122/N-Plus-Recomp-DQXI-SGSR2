@@ -553,3 +553,40 @@ nitidez desligada (−0,79 ms); e, no código, baixar o custo do passe `upscale`
 (`select_matching_key`: "A chave privada não pode ser recuperada do APK"). Outra assinatura exigiria desinstalar o port, o que apaga os
 dados do app. O kit nunca faz isso.
 
+### 12.6 FPS e temperatura nas cinco sessões (09/12/2026, `pacote` do kit 1414a3e)
+
+O dono mandou o `pacote`: um texto de 7330 linhas com 5 sessões de log e nenhum `bench`. As linhas `[pace]` saem uma a cada 600 quadros
+(~10 s). Cada uma traz o FPS, o tempo de GPU do quadro (`GPU=`, média móvel de ~16 quadros) e `thermal=`, que é o
+`AThermal_getThermalHeadroom` da previsão de 10 s (1,0 = limiar do throttling severo). As sessões foram seguidas, sem o aparelho esfriar
+entre elas: todas começam com `thermal` 0,55–0,64. O dono jogou sem o cooler na primeira; nas outras, falta confirmar.
+
+| Sessão | Configuração | Antes de aquecer | Depois de `thermal` ≥ 0,92 |
+|---|---|---|---|
+| 190347 | Original, SGSR 2 ligado (1600x900 → 1080p) | 51–57 fps, GPU 16–18 ms | **33 fps**, GPU 27–30 ms |
+| 191854 | Original, SGSR 2 desligado | 60 fps, GPU 15 ms | **39 fps**, GPU 23 ms |
+| 193056 | Original, SGSR 2 desligado | 60 fps, GPU 15 ms | **39 fps**, GPU 23–24 ms |
+| 194411 | Ajustada ao FPS, SGSR 2 desligado | 60 fps, GPU 10–16 ms | 54–58 fps, GPU 16 ms (cena 1376x776) |
+| 195445 | Ajustada ao FPS, SGSR 2 ligado | 56–59 fps, GPU 15–17 ms | 54 fps, GPU 16 ms (cena 960x540, o piso) |
+
+COMPROVADO_DEVICE:
+1. **O calor derruba o FPS.** Na janela em que `thermal` passa de ~0,92, o tempo de GPU da mesma configuração sobe 53–55%
+   (15 → 23 ms; 17,5 → 27,2 ms). Isso acontece mesmo com `DM_GPU_TURBO=1` ("the GPU at its highest clock"): o sistema corta o relógio
+   da GPU e o motor não tem como impedir. A queda vem ~1,5–2 min depois de abrir o jogo, já aquecido pela sessão anterior.
+2. 23 ms não cabem em 16,7 ms. A tela a 120 Hz (`display timing: refresh 8,32 ms`, alternando com 16,6 ms) mostra cada quadro por
+   3 atualizações, o que dá **40 fps (39,3)**. Com 27 ms são 4 atualizações (30 fps), misturadas: 33 fps.
+3. Original + SGSR 2 não segura 60 nem frio: GPU 16–18 ms contra 15 ms sem ele, e 4824 de 7200 quadros chegaram à tela com uma
+   atualização ou mais de atraso (contra 1263 de 7200 sem o SGSR 2 antes de aquecer).
+4. **"Ajustada ao FPS" evita o colapso.** Quando a GPU desacelera, o jogo baixa a cena, e o FPS fica em 54–60 em vez de cair para 39/33.
+   Com o SGSR 2 ligado, a cena desce de 1600x900 (1344–1504 → 960–1536 → 960x540) e para no piso. Ali a GPU fica em 16 ms, com
+   7 de 64 quadros atrasados: 54 fps.
+5. `work p50=0.0` não é falha: o trabalho de CPU só é registrado pela taxa adaptativa (`adapt_frame` sai antes se
+   `adaptive_enabled()` é falso), que está desligada neste perfil. Os logs não dizem se a CPU também limita.
+
+INFERIDO:
+- Com o SGSR 2, o que impede 60 FPS quente são os passes no tamanho da saída (~3,75 ms em 1080p, §12.5). No piso não há mais
+  resolução para cortar.
+- O cooler deve atrasar ou evitar o `thermal` ≥ 0,92, e com ele o corte de relógio. Falta medir.
+- O serrilhado que sobra combina com `jitter off` na linha `SGSR2: on`: sem jitter, o upscaler temporal não tem amostras subpixel novas.
+
+Próximo: testar com o cooler (Ajustada, SGSR 2 ligado e desligado); testar Nitidez desligada (−0,79 ms) e Jitter ligado; no código,
+baratear os passes `upscale`/RCAS no Adreno.
