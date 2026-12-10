@@ -38,6 +38,9 @@ static float native_rg[4];''')
                         'sm.two_pass = native_two_pass;\n    int ok = m && vk_sgsr2_dispatch_convert')
     code = replace_once(code, 'int main(void)', (here / 'native_cases.inc').read_text() + '\nint main(void)')
     code = replace_once(code, '    audit_camera_cases();', '    audit_camera_cases();\n    audit_native_cases();')
+    code = replace_once(code, 'int main(void)', (here / 'midpoint_cases.inc').read_text() + '\nint main(void)')
+    code = replace_once(code, 'int main(void) {', 'int main(void) {\n    setenv("DM_VK_SGSR2_FG", "1", 1);')
+    code = replace_once(code, '    audit_native_cases();', '    audit_native_cases();\n    check_midpoint();\n    check_midpoint_history();')
     gate = code.index('/* Depth convention gate:')
     end_gate = code.index('/* Reverse-Z scene', gate)
     block = replace_once(code[gate:end_gate], 'k < 2', 'k < 4')
@@ -56,7 +59,7 @@ static float native_rg[4];''')
                      '    return h[i++ % 8];\n}\n')
     runner = harness / 'run.sh'
     runner.write_text(replace_once(runner.read_text(), 'convert activate upscale rcas;',
-                                   'convert activate upscale rcas convert2 upscale2 rcas16;'))
+                                   'convert activate upscale rcas convert2 upscale2 rcas16 midpoint;'))
     # Query and enable the feature explicitly in the Vulkan 1.1 laboratory device.
     for name in ('main.c', 'imglab.c'):
         path = harness / name

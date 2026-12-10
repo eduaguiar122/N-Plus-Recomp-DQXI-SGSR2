@@ -23,10 +23,10 @@ HERE = Path(__file__).resolve().parent
 PROFILE_H = '44f87aee257569aabde9cb40d35024b083148b8e7ae7619cfc73af5682089bf1'
 ZIP_SHA = {'3.7.6': '435c21c4c413f0c47077e53d8728d28e00c509ce2a6f5d7e78daab676a2ecf77'}
 # what this tree built on the development machine (NDK r27c 27.2.12479018); a different hash on CI is reported, not hidden
-EXPECTED = {'3.7.6': {'release': '3e7eeec9f61724084f43fdfdd1b6d4f81b8b1de7d8173b5b638c024eea69a4eb',
-                      'symbols_lib': 'c7ffe0714d739e88a2ba6ea08bf9b0522987e233de0fcb24b1fd0672c5f08105',
-                      'symbols_debug': '0f4c56a8262b17180c964745846613459394091be9d82b0d5489a228b253c93c'}}
-HOOK_REV = 'nplus-3.7.6-2026-12-10.6'
+EXPECTED = {'3.7.6': {'release': '7e10202629e5070314aaf30c050cd2a0ac0b3edf9c53e816de1063709939d8cd',
+                      'symbols_lib': '26c9d0269bd4cc9de24cefa40c65d856555e4a7298fdfb79d4bf52b52962def4',
+                      'symbols_debug': 'f50bdb18dce6043c60cdd98bc1113dbc72f21af49d7b3798214bb258c64591ba'}}
+HOOK_REV = 'nplus-3.7.6-2026-12-10.7'
 # the library is a combined work (GPL-3.0-or-later, see sgsr2/LICENCAS.md section 4): every artifact carries these texts, taken from the
 # extracted N+ tree the build used (the BSD-3 one is created by the patch), plus the AMD MIT notice kept in the RCAS shader header
 LICENSE_FILES = (('LICENSE-GPL-3.0.txt', 'dm/android/lsfg/COPYING'), ('LICENSE-lsfg.md', 'dm/android/lsfg/LICENSE.md'),
