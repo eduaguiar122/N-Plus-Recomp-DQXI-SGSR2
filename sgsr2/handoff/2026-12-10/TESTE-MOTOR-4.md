@@ -11,7 +11,10 @@ Motor `nplus-3.7.6-2026-12-10.4`: o patch da auditoria do Codex mais a checagem 
    ```bash
    git -C ~/dqxi-kit pull --ff-only
    ```
-3. Baixe pelo navegador o artefato `dqxi-sgsr2-engine-<commit>` da última execução verde do workflow. Depois, em
+3. Baixe pelo navegador o artefato `dqxi-sgsr2-engine-dbbba18c55cf3bdaf9ffb371a89567afbd27f281`
+   ([execução do workflow](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/actions/runs/48523262086), disponível até
+   24/12; motor instalável `libdmhost.so` SHA-256 `45f624ce0ecb053682f2b047bb23ff095ee669e20d019d31e60c8ffd986c128c`, patch
+   `9c2b60ec…`, revisão `nplus-3.7.6-2026-12-10.4`). Depois, em
    `~/dqxi-kit/sgsr2/device`:
    ```bash
    bash dqxi_sgsr2.sh motor ~/storage/downloads/dqxi-sgsr2-engine-<commit>.zip
