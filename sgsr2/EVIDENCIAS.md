@@ -97,7 +97,7 @@ Patches:
   - comparação visual nativo × SGSR 2: ghosting, cintilação, objetos móveis, troca de cena;
   - memória medida no aparelho;
   - jogo real com a tradução PT-BR ativa e com o LSFG ligado ao mesmo tempo.
-- **INFERIDO:** cerca de 113 MiB de imagens do SGSR 2 para 1600×900 → 1920×1080 (cerca de 162 MiB para 2560×1440). É a conta formato × tamanho de `gfx_vk_sgsr2_frame.c`, sem alinhamento do driver.
+- **ESTIMADO:** cerca de 113 MiB de imagens do SGSR 2 para 1600×900 → 1920×1080 (cerca de 162 MiB para 2560×1440). É a conta formato × tamanho de `gfx_vk_sgsr2_frame.c`, sem alinhamento do driver.
 - **REPORTADO** (relatórios anteriores, não revalidados aqui):
   - captura V4.1 com a cena em 1600×900;
   - instalação de 06/12 com versionName 1.0.4 / versionCode 262145.
@@ -168,7 +168,7 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | `backup-dados` no aparelho | Duas cópias `.tar` da pasta privada, 56 itens, 39 MB, com sha256 | COMPROVADO_DEVICE |
 | Orçamentos do rev .3 a 60 FPS | "Ajustada ao FPS": 16,5/15/17,5/14 ms e a cena cai para 1376x776 (74,2%); "Original": 1600x900 fixo | COMPROVADO_DEVICE |
 | Ajustada + SGSR 2 | Cena em 960x540 (36%); SGSR 2 ≈ 4,35 ms (upscale 2,95 + RCAS 0,79 fixos na saída 1080p; convert 0,24 e activate 0,37 caem com a cena) | COMPROVADO_DEVICE |
-| FPS das três configurações | Frio: Original sem SGSR 2 60 fps (GPU 15 ms); com SGSR 2 51–57. Quente (`thermal` ≥ 0,92): 39 e 33 fps. Ajustada: 54–60 sem SGSR 2, 54 com SGSR 2 (cena no piso 960x540) (relatório §12.6) | COMPROVADO_DEVICE |
+| FPS das três configurações | Frio: Original sem SGSR 2 60 fps (GPU 15 ms); com SGSR 2 51–57. Quente (`thermal` ≥ 0,92): 39 e 33 fps. Ajustada: 54–60 sem SGSR 2, 54 com SGSR 2 (menor cena observada 960x540) (relatório §12.6) | COMPROVADO_DEVICE |
 | Calor no S24 Ultra sem cooler | `thermal` ≥ 0,92 após ~1,5–2 min: GPU +53–55% no mesmo quadro (15 → 23 ms) mesmo com `DM_GPU_TURBO=1`; a 120 Hz vira 40 fps | COMPROVADO_DEVICE |
 | Cooler GameSir FX5 | As cinco sessões de 09/12 foram todas sem cooler (dono, 10/12); com cooler, nada medido | PENDENTE (medir) |
 | `run-as` no S24 Ultra | Funciona com o APK debuggable (09/12) | COMPROVADO_DEVICE |
@@ -176,3 +176,15 @@ Relatório completo, com a matriz por arquivo, função e linha: `reports/2026-1
 | RenderDoc | Precisa de PC com a interface do RenderDoc | BLOQUEADO sem PC |
 | GFXReconstruct | Caminho proposto (camada via `run-as` + `gpu_debug_*`) não executado | PENDENTE |
 
+
+## Auditoria de 10/12
+
+| Resultado | Classe | Alcance |
+|---|---|---|
+| Revisão da auditoria, recompilada com NDK r27c | COMPROVADO_TESTE | 68/68 testes em modo estrito e 70 verificações Vulkan, sem avisos ou erros da camada de validação. Release e símbolos conferidos pelo recibo e por SHA-256. |
+| Câmera: máximo de 0,235 px equivalentes a 1080p em cinco sequências de projeção conhecidas | COMPROVADO_TESTE | Lavapipe, leitura RGBA16F do convert; retângulos pequenos, céu e borda de primeiro plano |
+| Objeto sintético em movimento: PSNR de 27,01 dB (3CS), 21,50 dB (2CS), 27,18 dB (residual) | COMPROVADO_TESTE | Oito quadros, cena 51×37 e saída 102×74; não informa FPS da Adreno |
+| A saída intermediária de 1728×972 deve economizar ~0,56 ms no upscale com nitidez zero a 1080p | ESTIMADO | Escala por área × referência de 2,95 ms, antes do blit |
+| Clock da Adreno, qualidade em jogo e sustentação com o cooler FX5 nas novas opções | PENDENTE | Rodadas de pelo menos 300 s, com e sem cooler, após esfriamento |
+
+[Relatório, fontes, testes e comandos](reports/2026-12-10/CODEX_DEEP_AUDIT.md)
