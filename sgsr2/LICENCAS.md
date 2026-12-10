@@ -103,3 +103,7 @@ dex a partir de uma árvore completa.
 | MIT do N+ (manter o aviso) | `device/nplus_apk/LICENSE.nxnative`; o patch não remove nenhum aviso. |
 | GPL-3.0-or-later (LSFG) | Arquivos do LSFG intocados; código correspondente reproduzível (seção 4); os artefatos temporários do Actions levam o texto da GPL-3.0 e a indicação do código-fonte correspondente. |
 | EULA da Epic | Nenhum código da Unreal; só nomes de símbolos e caminhos. |
+
+## Experimentos da auditoria de 10/12
+
+Os módulos `sgsr2_convert2.comp` e `sgsr2_upscale2.comp` adaptam a variante compute em dois passes da Qualcomm, revisão `d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e`, ao bloco std140, à projeção e ao retângulo dinâmico do host. A cópia do aviso BSD-3 no patch acompanha o binário pelo recibo. O RCAS de precisão mista preserva o cabeçalho MIT da AMD. O teste de movimento residual e o adaptador são código novo. O harness privado é uma dependência externa de teste. [Shaders de origem](https://github.com/SnapdragonStudios/snapdragon-gsr/tree/d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e/sgsr/v2/include/glsl_2_pass_cs)

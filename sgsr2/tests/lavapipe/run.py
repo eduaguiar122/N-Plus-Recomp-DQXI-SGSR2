@@ -29,6 +29,26 @@ def main(lab, engine, glslc, output):
     code = replace_once(code, 'int main(void)', (here / 'camera_cases.inc').read_text() + '\nint main(void)')
     code = replace_once(code, '    vk_sgsr2_destroy();\n    probe_destroy();', '    audit_camera_cases();\n    vk_sgsr2_destroy();\n    probe_destroy();')
     source.write_text(code)
+    header = harness / 'gfx_vk.h'
+    header.write_text(replace_once(header.read_text(), 'VkPhysicalDeviceProperties props;',
+                                   'VkBool32 sgsr2_float16; VkPhysicalDeviceProperties props;'))
+    runner = harness / 'run.sh'
+    runner.write_text(replace_once(runner.read_text(), 'convert activate upscale rcas;',
+                                   'convert activate upscale rcas convert2 upscale2 rcas16;'))
+    # Query and enable the feature explicitly in the Vulkan 1.1 laboratory device.
+    for name in ('main.c', 'imglab.c'):
+        path = harness / name
+        text = replace_once(path.read_text(), 'VkDeviceCreateInfo dci =', """
+    const char *fp16_extension = VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME;
+    VkPhysicalDeviceShaderFloat16Int8Features half = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    VkPhysicalDeviceFeatures2 query = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &half};
+    vkGetPhysicalDeviceFeatures2(V.pd, &query);
+    V.sgsr2_float16 = half.shaderFloat16;
+    VkDeviceCreateInfo dci =""")
+        text = replace_once(text, '0, NULL, 0, NULL, &en};',
+                            '0, NULL, 0, NULL, &en};\n    if (half.shaderFloat16) { dci.pNext = &half; '
+                            'dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = &fp16_extension; }')
+        path.write_text(text)
     subprocess.run(['bash', harness / 'run.sh', engine, glslc, output / 'build'], check=True)
 
 

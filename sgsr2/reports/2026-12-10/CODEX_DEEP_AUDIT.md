@@ -24,3 +24,19 @@ COMPROVADO_CODIGO — A View guarda WorldToClip para movimento e ViewToClip para
 COMPROVADO_CODIGO — Convert escolhe a maior profundidade reverse-Z no 3×3, usa o raio do pixel central e grava movimento atual menos anterior em NDC. Uma silhueta fina estende o movimento do primeiro plano em um pixel. Com z=0 uma translação pura não desloca o infinito, uma rotação ainda o desloca. Atrás da câmera anterior, o shader zera o vetor e marca o histórico inválido. O marcador da textura de velocity é X positivo, com centro codificado próximo a 0,5. Somente um produtor que declare a convenção Qualcomm pode alimentar esse caminho. O resultado em RGBA16F tem passo relativo de ordem 2⁻¹⁰ nos normais. O upscale aplica meio vetor e inverte o sinal vertical conforme Y-up. Jitter é um deslocamento separado em pixels de render, usado para posicionar amostras e comparar lumas. [Convert](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/28310ff93c7c558743549a082772f21382fb0744/sgsr2/patches/nplus-3.7.6-sgsr2.patch#L2492) · [Consumo](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/28310ff93c7c558743549a082772f21382fb0744/sgsr2/patches/nplus-3.7.6-sgsr2.patch#L2755)
 
 INFERIDO — Duas Views consecutivas por índice de present provam a ordem temporal no replay. Um present repetido pode ter matriz idêntica. O segundo draw sem profundidade compatível e os presents de LSFG não avançam a história. A identidade da simulação do jogo a 60 FPS e a proveniência da View em cada menu continuam PENDENTES. Registrar contagens de Views iguais, gaps e draws válidos por present em percurso fixo. [Seleção temporal e corte](https://github.com/eduaguiar122/N-Plus-Recomp-DQXI-SGSR2/blob/28310ff93c7c558743549a082772f21382fb0744/sgsr2/patches/nplus-3.7.6-sgsr2.patch#L674)
+
+### Variantes testadas em imagem sintética
+
+COMPROVADO_TESTE — Build-tools Android 35, modo estrito com `DQXI_REQUIRE_SDK_TOOLS=1`: 66/66 na base, incluindo aapt2 e apksigner. O build de referência com NDK r27c produziu o SHA-256 publicado `3e7eeec9…`. Para reproduzir, rode `python3 sgsr2/tests/lavapipe/run.py LAB NPLUS GLSLC DIRETORIO_NOVO`, com a árvore 3.7.6 após o patch, o glslc do NDK e o ICD lavapipe. Depois `python3 sgsr2/tests/lavapipe/images.py DIRETORIO_NOVO/build/sgsr2_imglab`. Os testes herdados e analíticos passaram com zero erro e zero aviso da camada de validação. [Adaptador](../../tests/lavapipe/run.py#L19) · [Gerador e métrica](../../tests/lavapipe/images.py#L16)
+
+COMPROVADO_TESTE — PSNR no RGB linear numérico das entradas sintéticas (pico unitário), último de oito quadros, 51×37→102×74. O quadrado texturado se desloca um pixel de entrada por quadro sobre fundo senoidal. Cada modo passou pela validação Vulkan. O teste verifica que a opção residual mantém a imagem parada idêntica bit a bit e modifica pixels da sequência móvel.
+
+| Modo | Parado, dB vs referência | Movimento, dB vs referência | Movimento, dB vs 3CS |
+|---|---:|---:|---:|
+| 3CS, nitidez zero | 29,893 | 27,008 | idêntico |
+| 2CS, nitidez zero | 30,517 | 21,495 | 20,994 |
+| 3CS com busca residual | 29,893 | 27,185 | 29,762 |
+| 3CS + RCAS 50% | 27,943 | 25,982 | 39,167 |
+| 3CS + RCAS 50% de precisão mista | 27,943 | 25,982 | 39,165 |
+
+INFERIDO — A perda de 5,51 dB no caso móvel desaconselha adotar automaticamente o 2CS quando o telefone esquenta. Um ganho de 0,18 dB com o residual nesta textura não demonstra ganho em rostos, oclusão ou partículas. A nitidez altera a distribuição de contraste, inclusive quando piora o PSNR. Comparar também o movimento em A/B cego no aparelho.
