@@ -21,13 +21,23 @@ def main(lab, engine, glslc, output):
     output.mkdir(parents=True, exist_ok=True)
     shutil.copytree(lab / 'tests/vk_harness', harness)
     source = harness / 'main.c'
-    code = source.read_text()
+    code = '#define _POSIX_C_SOURCE 200809L\n' + source.read_text()
     code = replace_once(code, 'static float g_probe_w;', 'static float audit_depth = 0.2f, audit_matrix[4][4];\n'
                         'static int audit_matrix_on;\nstatic float g_probe_w;')
     code = replace_once(code, 'fill(cb, &dep, 1, NULL, 0.2f);', 'fill(cb, &dep, 1, NULL, audit_depth);')
     code = replace_once(code, 'pr.pre_exposure = 1;', 'if (audit_matrix_on) memcpy(pr.clip_to_prev_clip, audit_matrix, sizeof audit_matrix);\n    pr.pre_exposure = 1;')
     code = replace_once(code, 'int main(void)', (here / 'camera_cases.inc').read_text() + '\nint main(void)')
     code = replace_once(code, '    vk_sgsr2_destroy();\n    probe_destroy();', '    audit_camera_cases();\n    vk_sgsr2_destroy();\n    probe_destroy();')
+    code = replace_once(code, 'static int audit_matrix_on;', '''static int audit_matrix_on;
+static int native_mode, native_two_pass;
+static float native_rg[4];''')
+    code = replace_once(code, 'make_image(&vel, rw, rh, VK_FORMAT_R16G16B16A16_SFLOAT',
+                        'make_image(&vel, rw, rh, native_mode ? VK_FORMAT_R16G16_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT')
+    code = replace_once(code, 'fill(cb, &vel, 1, zero, 0);', 'fill(cb, &vel, 1, native_mode ? native_rg : zero, 0);')
+    code = replace_once(code, 'int ok = m && vk_sgsr2_dispatch_convert',
+                        'sm.two_pass = native_two_pass;\n    int ok = m && vk_sgsr2_dispatch_convert')
+    code = replace_once(code, 'int main(void)', (here / 'native_cases.inc').read_text() + '\nint main(void)')
+    code = replace_once(code, '    audit_camera_cases();', '    audit_camera_cases();\n    audit_native_cases();')
     gate = code.index('/* Depth convention gate:')
     end_gate = code.index('/* Reverse-Z scene', gate)
     block = replace_once(code[gate:end_gate], 'k < 2', 'k < 4')
