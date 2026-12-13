@@ -1,0 +1,4 @@
+# Context7: documentação pública. Autentique no cliente se solicitado.
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp/oauth"
+startup_timeout_sec = 20
